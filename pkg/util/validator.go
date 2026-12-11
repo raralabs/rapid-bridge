@@ -16,6 +16,7 @@ func NewCustomValidator() *CustomValidator {
 	validate := validator.New()
 
 	validate.RegisterValidation("date", validateDate)
+	validate.RegisterValidation("slug", validateSlug)
 
 	validate.RegisterTagNameFunc(func(fld reflect.StructField) string {
 		name := strings.SplitN(fld.Tag.Get("json"), ",", 2)[0]
@@ -28,6 +29,19 @@ func NewCustomValidator() *CustomValidator {
 	return &CustomValidator{
 		Validator: validate,
 	}
+}
+
+func validateSlug(fl validator.FieldLevel) bool {
+	return IsValidSlug(fl.Field().String())
+}
+
+// IsValidSlug reports whether s can be used as a single directory name
+// when building key file paths.
+func IsValidSlug(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	return !strings.ContainsAny(s, "/\\\x00")
 }
 
 func validateDate(fl validator.FieldLevel) bool {

@@ -164,8 +164,10 @@ To use the Rapid Bridge CLI, ensure the following environment is set up:
 A `.env` file must be present in the same directory as the `rapid-bridge` executable. This file must contain the `SERVER_PORT` variable, for example:
 
 ```env
-SERVER_PORT=:8080
+SERVER_PORT=127.0.0.1:8080
 ```
+
+Binding to `127.0.0.1` keeps the bridge reachable only from the same machine. Use `:8080` only if other hosts need to reach it, and restrict access with a firewall.
 
 ### _rapid_bridge_data folder
 A folder named `_rapid_bridge_data` must exist in the same directory as the `rapid-bridge` executable.

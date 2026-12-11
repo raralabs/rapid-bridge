@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"rapid-bridge/constants"
 	"rapid-bridge/domain/port"
 	"rapid-bridge/domain/security"
@@ -42,6 +43,13 @@ func (r *RapidResourceService) HandleResource(c echo.Context, request applicatio
 	// If loading from cache fails then loading keys from the file structure
 
 	keys := r.keyCache.GetKeys(from, to, keyVersion)
+	if keys == nil {
+		r.logger.Error("Failed to load keys", zap.String("source", from), zap.String("destination", to), zap.String("key_version", keyVersion))
+		return application.ResourceResponse{
+			StatusCode: 400,
+			Message:    "Keys not found for the given source, destination and key version",
+		}, errors.New("keys not found")
+	}
 
 	// Marshal request into JSON
 	data, err := json.Marshal(request)

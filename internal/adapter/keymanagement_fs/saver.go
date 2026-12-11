@@ -64,11 +64,22 @@ func (s *FSKeySaver) SaveToFile(filePath string, pemBlock *pem.Block) error {
 		return err
 	}
 
-	file, err := os.Create(filePath)
+	// Private keys must only be readable by the owner
+	var perm os.FileMode = 0644
+	if pemBlock.Type == "PRIVATE KEY" {
+		perm = 0600
+	}
+
+	file, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return fmt.Errorf("failed to create file: %w", err)
 	}
 	defer file.Close()
+
+	// OpenFile does not change the mode of an existing file
+	if err := file.Chmod(perm); err != nil {
+		return fmt.Errorf("failed to set file permissions: %w", err)
+	}
 
 	if err := pem.Encode(file, pemBlock); err != nil {
 		return fmt.Errorf("failed to write private key to file: %w", err)

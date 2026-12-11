@@ -6,11 +6,14 @@ import (
 	"rapid-bridge/domain/port"
 	"rapid-bridge/internal/dto/application"
 	"rapid-bridge/pkg/util"
+	"sync"
 
 	"go.uber.org/zap"
 )
 
 type KeyCacheAdapter struct {
+	mu sync.Mutex
+
 	applicationCache map[string]*application.ApplicationKeys
 	bankCache        map[string]*application.BankKeys
 
@@ -31,15 +34,19 @@ func NewKeyCacheAdapter(keyLoader port.KeyLoader, logger port.Logger) port.KeyCa
 // Single Get Keys Function
 
 func (c *KeyCacheAdapter) GetKeys(source, destination, keyVersion string) *application.Keys {
-	var applicationKey *application.ApplicationKeys
-	var ok bool
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	appCacheKey := applicationCacheKey(source, keyVersion)
+
 	// Get or load ApplicationKeys
-	applicationKey, ok = c.applicationCache[source]
+	applicationKey := c.applicationCache[appCacheKey]
 	if applicationKey == nil {
-		c.applicationCache[source] = &application.ApplicationKeys{}
+		applicationKey = &application.ApplicationKeys{}
+		c.applicationCache[appCacheKey] = applicationKey
 	}
 
-	if c.applicationCache[source].RSAPrivateKey == nil || c.applicationCache[source].EDPrivateKey == nil {
+	if applicationKey.RSAPrivateKey == nil || applicationKey.EDPrivateKey == nil {
 		// RSA Private Key (Application)
 		rsaPrivateKeyPath := util.GetRSAPrivateKeyPath(source, keyVersion)
 		tempKey, err := c.loader.LoadPrivateKey(rsaPrivateKeyPath)
@@ -69,22 +76,18 @@ func (c *KeyCacheAdapter) GetKeys(source, destination, keyVersion string) *appli
 		}
 
 		// Setting RSA and ED Private Keys in Application Cache
-		c.applicationCache[source].RSAPrivateKey = rsaPrivateKey
-		c.applicationCache[source].EDPrivateKey = ed25519PrivateKey
-
-		applicationKey = &application.ApplicationKeys{
-			RSAPrivateKey: rsaPrivateKey,
-			EDPrivateKey:  ed25519PrivateKey,
-		}
+		applicationKey.RSAPrivateKey = rsaPrivateKey
+		applicationKey.EDPrivateKey = ed25519PrivateKey
 	}
 
 	// Get or load BankKeys
-	bankKey, ok := c.bankCache[destination]
+	bankKey := c.bankCache[destination]
 	if bankKey == nil {
-		c.bankCache[destination] = &application.BankKeys{}
+		bankKey = &application.BankKeys{}
+		c.bankCache[destination] = bankKey
 	}
 
-	if !ok {
+	if bankKey.RSAPublicKey == nil || bankKey.EDPublicKey == nil {
 		// RSA Public Key (Bank)
 		bankRsaPublicKeyPath := util.GetBankRSAPublicKeyPath(destination)
 		tempKey, err := c.loader.LoadPublicKey(bankRsaPublicKeyPath)
@@ -114,31 +117,34 @@ func (c *KeyCacheAdapter) GetKeys(source, destination, keyVersion string) *appli
 		}
 
 		// Setting RSA and ED Public Keys in Bank Cache
-		c.bankCache[destination].RSAPublicKey = bankRsaPublicKey
-		c.bankCache[destination].EDPublicKey = bankEdPublicKey
-
-		bankKey = &application.BankKeys{
-			RSAPublicKey: bankRsaPublicKey,
-			EDPublicKey:  bankEdPublicKey,
-		}
+		bankKey.RSAPublicKey = bankRsaPublicKey
+		bankKey.EDPublicKey = bankEdPublicKey
 	}
+
+	// Return copies so callers never share the cached structs
+	appKeysCopy := *applicationKey
+	bankKeysCopy := *bankKey
 
 	// Return Application Private Keys and Bank Public Keys
 	return &application.Keys{
-		ApplicationKeys: applicationKey,
-		BankKeys:        bankKey,
+		ApplicationKeys: &appKeysCopy,
+		BankKeys:        &bankKeysCopy,
 	}
 }
 
 // Single Get Raw Keys Function
 
 func (c *KeyCacheAdapter) GetRawApplicationKeys(source, rsaPublicKeyPath string, edPublicKeyPath string, keyVersion string, isApp bool) *application.ApplicationKeys {
-	var appKeys *application.ApplicationKeys
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	appCacheKey := applicationCacheKey(source, keyVersion)
 
 	// Get or load ApplicationKeys
-	appKeys, _ = c.applicationCache[source]
+	appKeys := c.applicationCache[appCacheKey]
 	if appKeys == nil {
-		c.applicationCache[source] = &application.ApplicationKeys{}
+		appKeys = &application.ApplicationKeys{}
+		c.applicationCache[appCacheKey] = appKeys
 	}
 
 	if appKeys.RSAPublicKey == nil || appKeys.EDPublicKey == nil {
@@ -155,16 +161,14 @@ func (c *KeyCacheAdapter) GetRawApplicationKeys(source, rsaPublicKeyPath string,
 		}
 
 		// Setting RSA and ED Public Keys in Application Cache
-		c.applicationCache[source].RSAPublicKey = rsaPublicKeyBytes
-		c.applicationCache[source].EDPublicKey = edPublicKeyBytes
-
-		// Return Application Private Keys
-		appKeys = &application.ApplicationKeys{
-			RSAPublicKey: rsaPublicKeyBytes,
-			EDPublicKey:  edPublicKeyBytes,
-		}
-
+		appKeys.RSAPublicKey = rsaPublicKeyBytes
+		appKeys.EDPublicKey = edPublicKeyBytes
 	}
 
-	return appKeys
+	appKeysCopy := *appKeys
+	return &appKeysCopy
+}
+
+func applicationCacheKey(source, keyVersion string) string {
+	return source + "/" + keyVersion
 }

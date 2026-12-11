@@ -1,5 +1,5 @@
 package playground
 
 type ApplicationRegisterRequest struct {
-	Slug string `json:"slug" validate:"required"`
+	Slug string `json:"slug" validate:"required,slug"`
 }

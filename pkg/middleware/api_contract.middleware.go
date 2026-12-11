@@ -18,13 +18,22 @@ func APIContractMiddleware() echo.MiddlewareFunc {
 			if from == "" {
 				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("%s not found in header", constants.From))
 			}
+			if !util.IsValidSlug(from) {
+				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("invalid %s in header", constants.From))
+			}
 			to, _ := reqCtx.Value(constants.To).(string)
 			if to == "" {
 				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("%s not found in header", constants.To))
 			}
+			if !util.IsValidSlug(to) {
+				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("invalid %s in header", constants.To))
+			}
 			keyVersion, _ := reqCtx.Value(constants.KeyVersion).(string)
 			if keyVersion == "" {
 				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("%s not found in header", constants.KeyVersion))
+			}
+			if !util.IsValidSlug(keyVersion) {
+				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("invalid %s in header", constants.KeyVersion))
 			}
 
 			err := next(c)
