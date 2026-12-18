@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"rapid-bridge/constants"
 	"rapid-bridge/pkg/util"
-	"sort"
 	"strings"
 	"time"
 )
@@ -100,18 +99,10 @@ func ReadSetup(dataDir string) (*SetupReport, error) {
 		if !a.Ed25519KeysValidUntil.IsZero() {
 			app.Ed25519KeysValidUntil = &a.Ed25519KeysValidUntil
 		}
-		entries, err := os.ReadDir(dir)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		for _, e := range entries {
-			if e.IsDir() &&
-				fileExists(filepath.Join(dir, e.Name(), constants.RSAPrivateKeyFile)) &&
-				fileExists(filepath.Join(dir, e.Name(), constants.Ed25519PrivateKeyFile)) {
-				app.KeyVersions = append(app.KeyVersions, e.Name())
-			}
-		}
-		sort.Strings(app.KeyVersions) // ULIDs sort by creation time
+		app.KeyVersions = append(app.KeyVersions, KeyVersions(dataDir, slug)...)
 		report.Applications = append(report.Applications, app)
 	}
 	return report, nil

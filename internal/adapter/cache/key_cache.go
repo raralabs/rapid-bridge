@@ -4,9 +4,11 @@ import (
 	"crypto/ed25519"
 	"crypto/rsa"
 	"fmt"
+	"os"
 	"rapid-bridge/domain/port"
 	"rapid-bridge/internal/dto/application"
 	"rapid-bridge/pkg/util"
+	"strings"
 	"sync"
 
 	"go.uber.org/zap"
@@ -16,7 +18,9 @@ import (
 //
 // Application keys are cached per application slug and key version, so a
 // request for a new key version loads the new keys instead of reusing the
-// previous version's. Bank keys are cached per bank slug. Only complete,
+// previous version's. Bank keys are cached per bank slug and loaded again
+// when either key file changes, so a bank that rotates its keys (rapid-bridge
+// init bank again) needs no restart. Only complete,
 // successful loads are cached; a failed load is retried on the next request.
 // The adapter is safe for concurrent use.
 type KeyCacheAdapter struct {
@@ -24,7 +28,7 @@ type KeyCacheAdapter struct {
 
 	applicationPrivateCache map[string]*application.ApplicationKeys // slug/version -> private keys
 	applicationPublicCache  map[string]*application.ApplicationKeys // slug/version -> public key PEM bytes
-	bankCache               map[string]*application.BankKeys        // bank slug -> public keys
+	bankCache               map[string]bankEntry                    // bank slug -> public keys
 
 	loader port.KeyLoader
 	logger port.Logger
@@ -34,11 +38,32 @@ func NewKeyCacheAdapter(keyLoader port.KeyLoader, logger port.Logger) port.KeyCa
 	return &KeyCacheAdapter{
 		applicationPrivateCache: make(map[string]*application.ApplicationKeys),
 		applicationPublicCache:  make(map[string]*application.ApplicationKeys),
-		bankCache:               make(map[string]*application.BankKeys),
+		bankCache:               make(map[string]bankEntry),
 
 		loader: keyLoader,
 		logger: logger,
 	}
+}
+
+// bankEntry is a bank's keys and the state of their files when loaded.
+type bankEntry struct {
+	keys  *application.BankKeys
+	stamp string
+}
+
+// fileStamp names the version of the files on disk: their size and time of
+// last change. An unreadable file gives "", which never matches a cached
+// entry, so the load runs and reports the real error.
+func fileStamp(paths ...string) string {
+	var b strings.Builder
+	for _, p := range paths {
+		fi, err := os.Stat(p)
+		if err != nil {
+			return ""
+		}
+		fmt.Fprintf(&b, "%d/%d;", fi.Size(), fi.ModTime().UnixNano())
+	}
+	return b.String()
 }
 
 func versionKey(slug, keyVersion string) string {
@@ -60,6 +85,18 @@ func (c *KeyCacheAdapter) GetKeys(source, destination, keyVersion string) (*appl
 		return nil, err
 	}
 	return &application.Keys{ApplicationKeys: appKeys, BankKeys: bankKeys}, nil
+}
+
+// SigningKey returns the application's Ed25519 private key for keyVersion.
+func (c *KeyCacheAdapter) SigningKey(application, keyVersion string) (ed25519.PrivateKey, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	keys, err := c.applicationPrivateKeys(application, keyVersion)
+	if err != nil {
+		return nil, err
+	}
+	return keys.EDPrivateKey, nil
 }
 
 func (c *KeyCacheAdapter) applicationPrivateKeys(source, keyVersion string) (*application.ApplicationKeys, error) {
@@ -96,11 +133,13 @@ func (c *KeyCacheAdapter) applicationPrivateKeys(source, keyVersion string) (*ap
 }
 
 func (c *KeyCacheAdapter) bankKeys(destination string) (*application.BankKeys, error) {
-	if cached, ok := c.bankCache[destination]; ok {
-		return cached, nil
+	rsaPath, edPath := util.GetBankRSAPublicKeyPath(destination), util.GetBankEd25519PublicKeyPath(destination)
+	stamp := fileStamp(rsaPath, edPath)
+	if cached, ok := c.bankCache[destination]; ok && stamp != "" && cached.stamp == stamp {
+		return cached.keys, nil
 	}
 
-	tempKey, err := c.loader.LoadPublicKey(util.GetBankRSAPublicKeyPath(destination))
+	tempKey, err := c.loader.LoadPublicKey(rsaPath)
 	if err != nil {
 		c.logger.Error("Failed to load Bank's RSA Public Key from file", zap.String("error", err.Error()))
 		return nil, fmt.Errorf("bank %s: RSA public key: %w", destination, err)
@@ -111,7 +150,7 @@ func (c *KeyCacheAdapter) bankKeys(destination string) (*application.BankKeys, e
 		return nil, fmt.Errorf("bank %s: RSA public key has the wrong type", destination)
 	}
 
-	tempKey, err = c.loader.LoadPublicKey(util.GetBankEd25519PublicKeyPath(destination))
+	tempKey, err = c.loader.LoadPublicKey(edPath)
 	if err != nil {
 		c.logger.Error("Failed to load Bank's ED25519 Public Key from file", zap.String("error", err.Error()))
 		return nil, fmt.Errorf("bank %s: Ed25519 public key: %w", destination, err)
@@ -123,7 +162,7 @@ func (c *KeyCacheAdapter) bankKeys(destination string) (*application.BankKeys, e
 	}
 
 	keys := &application.BankKeys{RSAPublicKey: bankRsaPublicKey, EDPublicKey: bankEdPublicKey}
-	c.bankCache[destination] = keys
+	c.bankCache[destination] = bankEntry{keys: keys, stamp: stamp}
 	return keys, nil
 }
 
