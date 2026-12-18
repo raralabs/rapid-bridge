@@ -617,6 +617,14 @@ func (w *window) handlers() {
 		on[p+".back"] = w.showMain
 		on[p+".cancel"] = w.showMain
 	}
+	// Opened by a program to renew (--renew): Cancel goes back to it.
+	on["renew.cancel"] = func() {
+		if w.opts.renew != "" {
+			w.mw.Close()
+			return
+		}
+		w.showMain()
+	}
 	on["bank.back"] = w.leaveBank
 	on["bank.cancel"] = w.leaveBank
 	on["bank.skip"] = func() { w.wizAfterBank(nil) }
@@ -660,8 +668,8 @@ func (w *window) handlers() {
 			w.wizNextUpload()
 			return
 		}
-		// Opened by a program for this one page (--upload): back to it.
-		if w.opts.upload != "" {
+		// Opened by a program for this page (--upload or --renew): back to it.
+		if w.opts.upload != "" || w.opts.renew != "" {
 			w.mw.Close()
 			return
 		}
@@ -742,6 +750,12 @@ func (w *window) start() {
 		w.showBank(w.opts.portal, w.opts.bank, "", w.opts.app)
 	case w.opts.upload != "":
 		w.openUpload(w.opts.upload)
+	case w.opts.renew != "":
+		if w.st.app(w.opts.renew) == nil {
+			walk.MsgBox(w.mw, "Renew keys", fmt.Sprintf("%s has no keys on this PC. Add it with Add an application.", w.opts.renew), walk.MsgBoxIconError)
+			return
+		}
+		w.showRenew(w.opts.renew)
 	}
 }
 

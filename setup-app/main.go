@@ -21,6 +21,8 @@
 //	                                           no window: the installer's first-bank step
 //	RapidBridgeSetup.exe --upload APP          opens Upload keys for APP; Finish closes
 //	                                           Setup, back to the program that opened it
+//	RapidBridgeSetup.exe --renew APP           opens Renew keys for APP, then Upload keys;
+//	                                           Cancel or Finish closes Setup, as --upload
 package main
 
 import (
@@ -51,6 +53,7 @@ type options struct {
 	handoff   string // the installer's nonce: it saves the downloads (App.Handoff)
 	documents string // the Documents folder the installer saves them into
 	upload    string // application whose Upload keys page to open
+	renew     string // application whose Renew keys page to open
 
 	install string            // the MSI to install (the installer's window)
 	props   map[string]string // --prop NAME=value
@@ -69,6 +72,7 @@ func parseArgs(args []string) (options, error) {
 	fs.BoolVar(&o.wizard, "wizard", false, "")
 	fs.StringVar(&o.handoff, "handoff", "", "")
 	fs.StringVar(&o.upload, "upload", "", "")
+	fs.StringVar(&o.renew, "renew", "", "")
 	fs.StringVar(&o.documents, "documents", "", "")
 	fs.StringVar(&o.install, "install", "", "")
 	fs.StringVar(&o.log, "log", "", "")
@@ -88,6 +92,9 @@ func parseArgs(args []string) (options, error) {
 	}
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if o.upload != "" && o.renew != "" {
+		return o, errors.New("--upload and --renew can't be used together")
 	}
 	if o.firstBank && (o.portal == "" || o.bank == "" || o.app == "") {
 		return o, errors.New("--first-bank needs --portal, --bank and --app")

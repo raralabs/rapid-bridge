@@ -39,6 +39,11 @@ func SetupRoutes(e *echo.Echo, app *setup.Application, opts Options) {
 	// hold no client or account secret.
 	api.POST("/token", handler.NewTokenHandler(service.NewTokenService(app.HTTP, app.KeyCache, app.Logger)).HandleToken)
 
+	// A business's accounts at one bank, asked for with the program's key,
+	// with the bank's reply decrypted.
+	accountsSecurity := security.NewSecurity(securityadapter.NewHybridCryptography())
+	api.POST("/accounts", handler.NewAccountsHandler(service.NewAccountsService(app.HTTP, app.KeyCache, *accountsSecurity, app.Logger)).HandleAccounts)
+
 	if opts.LocalMode {
 		// What has been set up in this bridge, for programs on this
 		// machine. The access key protects every route.

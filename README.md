@@ -83,6 +83,26 @@ The reply is the bank's status and JSON, with `key_version` added (also in the `
 
 The application's slug in this bridge is its client ID: make its keys with `rapid-bridge init app --slug <client_id>`.
 
+### A business's accounts: `POST /api/v1/accounts`
+
+The accounts a business has linked to an application at one bank. The program asks once per bank, so one bank failing doesn't stop the others.
+
+```json
+{"bank": "abcbank", "client_id": "rara-rapid-excel-treasury", "pan": "123456789", "key_version": "01M9YR0Y4EQS5Z8MZ2MYVQKHW4"}
+```
+
+All four fields are required, and `pan` is exactly 9 digits. Only `key_version` signs; there is no fallback to another version, so the program picks the version and tries the one before it itself.
+
+The bridge posts a form to the bank's `<rapid_url>/linked-accounts` with `client_id`, `business_pan`, `key_version` and a client assertion signed with that key version: kid `application/<client_id>/business/<business_pan>/sig/<key_version>`, so the signature covers the PAN, `aud` = that address and a new `jti` each call (`internal/service/accounts.wire.go`). The bank lists the business's accounts that have this key version, with `business_name`, each account's link `status` (`APPROVED`, `NOT_APPROVED`, `SUSPENDED`) and `key_valid_until`. Its errors have an `error_code`: `invalid_request` (400), `unknown_key` (401, try the previous key version), `invalid_assertion` (401) or `key_business_mismatch` (403, a wrong PAN or another business's key).
+
+`GET /api/v1/setup` lists `"accounts"` in `features` on bridges that have this endpoint.
+
+The reply is the bank's status and JSON. When the bank encrypts its reply (Rapid's `{"message", "signature"}` envelope, as for `/resource`), the bridge checks the bank's signature, decrypts it with the key version's RSA key, and returns the plain JSON with `X-Rapid-Encrypted: true`. `X-Key-Version` names the key that signed. When the bridge can't ask the bank or read its reply, it replies `{"error", "error_description"}` with the codes of `/api/v1/token`, plus:
+
+| Status | `error` | When |
+|---|---|---|
+| 502 | `bank_error` | the reply wasn't JSON, was over 1 MB, or its signature or encryption was wrong |
+
 ### Required Headers
 - `X-Source-Slug`: This header identifies the originating third-party service that is sending the request to Rapid Bridge. It's a unique identifier (slug) for the application or system making the call. This helps Rapid Bridge determine which application's cryptographic configuration to use for signing the outgoing request to Rapid.
 - `X-Destination-Slug`: This header specifies the intended recipient bank. It's a unique identifier (slug) for the bank. Rapid Bridge uses this to look up the correct public keys for encryption and verification when communicating with the Bank Rapid system.
