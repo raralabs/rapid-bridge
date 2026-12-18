@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"rapid-bridge/pkg/util"
 )
 
 type FSKeySaver struct{}
@@ -64,14 +65,15 @@ func (s *FSKeySaver) SaveToFile(filePath string, pemBlock *pem.Block) error {
 		return err
 	}
 
-	file, err := os.Create(filePath)
-	if err != nil {
-		return fmt.Errorf("failed to create file: %w", err)
+	// Private keys are readable by their owner only; public keys by anyone.
+	// On Windows, Chmod only sets the read-only bit, so the installer
+	// restricts the data folder instead.
+	perm := os.FileMode(0o644)
+	if pemBlock.Type == "PRIVATE KEY" {
+		perm = 0o600
 	}
-	defer file.Close()
-
-	if err := pem.Encode(file, pemBlock); err != nil {
-		return fmt.Errorf("failed to write private key to file: %w", err)
+	if err := util.WriteFileAtomic(filePath, pem.EncodeToMemory(pemBlock), perm); err != nil {
+		return fmt.Errorf("failed to write key to file: %w", err)
 	}
 
 	return nil

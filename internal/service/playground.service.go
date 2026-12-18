@@ -1,7 +1,6 @@
 package service
 
 import (
-	"fmt"
 	"rapid-bridge/constants"
 	"rapid-bridge/domain/port"
 	"rapid-bridge/internal/adapter/config"
@@ -10,6 +9,7 @@ import (
 	"rapid-bridge/pkg/util"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.uber.org/zap"
 )
@@ -22,6 +22,8 @@ type ApplicationDetails struct {
 }
 
 type PlaygroundService struct {
+	// mu serialises registrations, which read and rewrite core.json.
+	mu           sync.Mutex
 	logger       port.Logger
 	app          *setup.CLIApplication
 	keyLoader    port.KeyLoader
@@ -57,7 +59,11 @@ func (s *PlaygroundService) getApplicationDetails(applicationSlug string) (Appli
 	// Load keys from cache instead of file
 	// If loading from cache fails then loading keys from the file structure
 
-	keys := s.keyCache.GetRawApplicationKeys(applicationDetails.Slug, applicationDetails.RSAPublicKeyPath, applicationDetails.Ed25519PublicKeyPath, applicationDetails.KeyVersion, true)
+	keys, err := s.keyCache.GetRawApplicationKeys(applicationDetails.Slug, applicationDetails.RSAPublicKeyPath, applicationDetails.Ed25519PublicKeyPath, applicationDetails.KeyVersion, true)
+	if err != nil {
+		s.logger.Error("Failed to read application public keys", zap.String("error", err.Error()))
+		return ApplicationDetails{}, err
+	}
 	return ApplicationDetails{
 		RSAPublicKey:     s.sanitizePublicKey(string(keys.RSAPublicKey)),
 		Ed25519PublicKey: s.sanitizePublicKey(string(keys.EDPublicKey)),
@@ -92,9 +98,19 @@ func (s *PlaygroundService) sanitizePublicKey(pemString string) string {
 
 func (s *PlaygroundService) RegisterApplication(request playground.ApplicationRegisterRequest) (playground.ApplicationRegisterResponse, error) {
 
-	isApplicationRegistered := slices.Contains(s.app.Config.GetRegisteredApplications(), request.Slug)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	fmt.Println("isApplicationRegistered", isApplicationRegistered, s.app.Config.GetRegisteredApplications())
+	// Read the config from disk now: the copy loaded at startup misses banks
+	// and applications added by the CLI since, and saving it would erase them.
+	cfg, err := config.LoadCLIConfig()
+	if err != nil {
+		return playground.ApplicationRegisterResponse{}, err
+	}
+
+	isApplicationRegistered := slices.Contains(cfg.GetRegisteredApplications(), request.Slug)
+
+	s.logger.Debug("Register application", zap.Bool("already_registered", isApplicationRegistered))
 
 	if !isApplicationRegistered {
 
@@ -105,13 +121,13 @@ func (s *PlaygroundService) RegisterApplication(request playground.ApplicationRe
 			return playground.ApplicationRegisterResponse{}, err
 		}
 
-		s.app.Config.AddRegisteredApplications(request.Slug)
-		s.app.Config.AddApplicationSlug(request.Slug)
-		s.app.Config.AddApplicationKeysPaths(constants.RapidBridgeData+"/application/"+request.Slug+"/"+ulid+"/rsa_private_key.pem", constants.RapidBridgeData+"/application/"+request.Slug+"/"+ulid+"/rsa_public_key.pem", constants.RapidBridgeData+"/application/"+request.Slug+"/"+ulid+"/ed25519_private_key.pem", constants.RapidBridgeData+"/application/"+request.Slug+"/"+ulid+"/ed25519_public_key.pem")
-		s.app.Config.AddKeysValidityPeriod(constants.EncryptionKeyValidityPeriod, constants.SigningKeyValidityPeriod)
-		s.app.Config.AddApplicationUlid(ulid)
+		cfg.AddRegisteredApplications(request.Slug)
+		cfg.AddApplicationSlug(request.Slug)
+		cfg.AddApplicationKeysPaths(constants.RapidBridgeData+"/application/"+request.Slug+"/"+ulid+"/rsa_private_key.pem", constants.RapidBridgeData+"/application/"+request.Slug+"/"+ulid+"/rsa_public_key.pem", constants.RapidBridgeData+"/application/"+request.Slug+"/"+ulid+"/ed25519_private_key.pem", constants.RapidBridgeData+"/application/"+request.Slug+"/"+ulid+"/ed25519_public_key.pem")
+		cfg.AddKeysValidityPeriod(constants.EncryptionKeyValidityPeriod, constants.SigningKeyValidityPeriod)
+		cfg.AddApplicationUlid(ulid)
 
-		if err := s.app.Config.SaveApplicationConfigToFile(); err != nil {
+		if err := cfg.SaveApplicationConfigToFile(); err != nil {
 			s.logger.Error("Error while saving config", zap.String("error", err.Error()))
 			return playground.ApplicationRegisterResponse{}, err
 		}
