@@ -35,6 +35,10 @@ func SetupRoutes(e *echo.Echo, app *setup.Application, opts Options) {
 		AllowlistOnly: opts.LocalMode,
 	})
 
+	// Access tokens from the bank, signed with the program's key: programs
+	// hold no client or account secret.
+	api.POST("/token", handler.NewTokenHandler(service.NewTokenService(app.HTTP, app.KeyCache, app.Logger)).HandleToken)
+
 	if opts.LocalMode {
 		// What has been set up in this bridge, for programs on this
 		// machine. The access key protects every route.

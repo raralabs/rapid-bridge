@@ -23,8 +23,11 @@ These change how an existing bridge behaves. Check them before you deploy.
 - Flags to run `init app` and `init bank` without prompts, and `keys show`, which prints an application's public keys, fingerprint and upload links.
 - `init bank --rapidUrl` takes the portal address on its own and fills in `/api/v1` and `/connect`.
 - The bridge runs as a Windows service. The Windows installer and Rapid Bridge Setup are in `installer/` and `setup-app/`.
+- `POST /api/v1/token`: the bridge gets the bank's access token with a client assertion signed by the program's Ed25519 key, so programs no longer need a client or account secret. Without `key_version` it signs with the newest key and falls back to the one before it while the bank doesn't know the newest yet. See the README.
+- `rapid-bridge status [--json]`: the `GET /api/v1/setup` report without the service.
 
 ### Fixed
 
 - Private key files are written with mode 0600.
+- A bank's public keys are loaded again when their files change. Before, a running bridge kept the keys it first loaded until it restarted, so adding a bank again with new keys had no effect.
 - Bank keys loaded into the cache no longer race with requests that read them.

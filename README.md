@@ -52,6 +52,37 @@ Third-party services interact with Rapid Bridge by sending HTTP POST requests to
 }
 ```
 
+### Access tokens: `POST /api/v1/token`
+
+The bridge gets the bank's access token for a program, so the program holds no client or account secret. It signs a client assertion (RFC 7523) with the Ed25519 key of the program's client ID and sends it to the bank's token endpoint, `<rapid_url>/oauth/token`.
+
+```json
+{"bank": "abcbank", "client_id": "rara-rapid-excel-treasury", "account_no": "0012345678", "key_version": "optional"}
+```
+
+The assertion:
+
+- header `{"alg": "EdDSA", "typ": "JWT", "kid": "application/<client_id>/account/<account_no>/sig/<key_version>"}`
+- claims `iss` and `sub` = client_id, `aud` = the token endpoint, a random `jti`, `iat`, and `exp` = `iat` + 60 seconds.
+
+The bridge posts `grant_type=client_credentials`, `client_id`, `account_no`, `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and `client_assertion`.
+
+Which key signs:
+- Without `key_version`, the newest key signs. If the bank answers `invalid_client` (400 or 401) and there is an older key, the bridge tries the key before it, and keeps skipping the refused key for that bank, client and account for 10 minutes. This covers the time between making new keys and uploading them.
+- With `key_version`, only that key is tried.
+
+The reply is the bank's status and JSON, with `key_version` added (also in the `X-Key-Version` header). When the bridge can't ask the bank, it replies `{"error", "error_description"}`:
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `invalid_request` | a field is missing or not valid |
+| 404 | `unknown_bank` | the bank is not set up in this bridge |
+| 404 | `unknown_client` | no keys for that client ID, or no such key version |
+| 502 | `bank_unreachable` | the token endpoint didn't answer |
+| 500 | `server_error` | the key could not be read |
+
+The application's slug in this bridge is its client ID: make its keys with `rapid-bridge init app --slug <client_id>`.
+
 ### Required Headers
 - `X-Source-Slug`: This header identifies the originating third-party service that is sending the request to Rapid Bridge. It's a unique identifier (slug) for the application or system making the call. This helps Rapid Bridge determine which application's cryptographic configuration to use for signing the outgoing request to Rapid.
 - `X-Destination-Slug`: This header specifies the intended recipient bank. It's a unique identifier (slug) for the bank. Rapid Bridge uses this to look up the correct public keys for encryption and verification when communicating with the Bank Rapid system.
@@ -241,6 +272,7 @@ In local mode:
 - `POST /api/v1/application/register` is off: a program holding the access key could otherwise make keys and change `core.json`. Add applications with `rapid-bridge init app` (or Rapid Bridge Setup on Windows).
 - CORS is off, so web pages can't call the bridge from a browser.
 - Only `Authorization`, `Content-Type`, `Accept`, `X-Request-Id`, `X-Source-Slug`, `X-Destination-Slug` and `X-Key-Version` are forwarded to Rapid.
+- `rapid-bridge status [--json]` prints the same report as `GET /api/v1/setup`, read from the data folder, so it works while the service is stopped. Rapid Bridge Setup uses it.
 - `GET /api/v1/setup` reports what has been set up in this bridge. For each bank it lists the URLs, the token URL and whether its public keys have been fetched. For each application it lists the current key version, its validity and every key version with private keys on disk. It contains no secrets or private keys, and it reads the files on every call, so changes made with the CLI show up without a restart.
 
 With HTTPS on as well, a program that takes over the port while the bridge is stopped can't pose as the bridge, because it doesn't have the certificate's key.
