@@ -14,22 +14,19 @@ func APIContractMiddleware() echo.MiddlewareFunc {
 		return func(c echo.Context) error {
 			reqCtx := util.GetReqCtxFromEchoCtx(c)
 
-			from, _ := reqCtx.Value(constants.From).(string)
-			if from == "" {
-				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("%s not found in header", constants.From))
-			}
-			to, _ := reqCtx.Value(constants.To).(string)
-			if to == "" {
-				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("%s not found in header", constants.To))
-			}
-			keyVersion, _ := reqCtx.Value(constants.KeyVersion).(string)
-			if keyVersion == "" {
-				return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("%s not found in header", constants.KeyVersion))
+			for _, header := range []string{constants.From, constants.To, constants.KeyVersion} {
+				value, _ := reqCtx.Value(header).(string)
+				if value == "" {
+					return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("%s not found in header", header))
+				}
+				// These values become file paths; refuse anything that could
+				// leave the data folder.
+				if !util.ValidSlug(value) {
+					return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("%s is not valid: use letters, digits, '.', '_' and '-' only", header))
+				}
 			}
 
-			err := next(c)
-
-			return err
+			return next(c)
 		}
 	}
 }

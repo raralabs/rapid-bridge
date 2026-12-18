@@ -17,7 +17,10 @@ func SendRequestToRapidLinks(logger port.Logger, rapidLinksUrl string, urlPath s
 	var response rapid.RapidResourceResponse
 
 	if rapidLinksUrl == "" {
-		bankConfig := config.LoadBankSpecificConfig(payload.To)
+		bankConfig, err := config.ReadBankSpecificConfig(payload.To)
+		if err != nil {
+			return response, err
+		}
 		rapidLinksUrl = bankConfig.BankRapidAPIUrl
 	}
 

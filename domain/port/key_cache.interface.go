@@ -5,7 +5,7 @@ import (
 )
 
 type KeyCache interface {
-	GetKeys(source, destination, keyVersion string) *application.Keys
+	GetKeys(source, destination, keyVersion string) (*application.Keys, error)
 
-	GetRawApplicationKeys(source, rsaPublicKeyPath string, edPublicKeyPath string, keyVersion string, isApp bool) *application.ApplicationKeys
+	GetRawApplicationKeys(source, rsaPublicKeyPath string, edPublicKeyPath string, keyVersion string, isApp bool) (*application.ApplicationKeys, error)
 }

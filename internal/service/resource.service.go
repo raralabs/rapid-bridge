@@ -30,18 +30,34 @@ func (r *RapidResourceService) HandleResource(c echo.Context, request applicatio
 	to := ctx.Value(constants.To).(string)
 	keyVersion := ctx.Value(constants.KeyVersion).(string)
 
+	bank, err := config.ReadBankSpecificConfig(to)
+	if err != nil {
+		r.logger.Error("Unknown destination bank", zap.String("destination_slug", to), zap.String("error", err.Error()))
+		return application.ResourceResponse{
+			StatusCode: 400,
+			Message:    err.Error(),
+		}, err
+	}
+
 	r.logger.Info("Application details for Rapid request",
 		zap.String("source_slug", from),
 		zap.String("destination_slug", to),
 		zap.String("key_version", keyVersion),
-		zap.String("rapid_url", config.LoadBankSpecificConfig(to).BankRapidAPIUrl),
+		zap.String("rapid_url", bank.BankRapidAPIUrl),
 		zap.String("rapid_url_path", c.Request().URL.Path),
 	)
 
 	// Load keys from cache instead of file
 	// If loading from cache fails then loading keys from the file structure
 
-	keys := r.keyCache.GetKeys(from, to, keyVersion)
+	keys, err := r.keyCache.GetKeys(from, to, keyVersion)
+	if err != nil {
+		r.logger.Error("Failed to load keys", zap.String("error", err.Error()))
+		return application.ResourceResponse{
+			StatusCode: 400,
+			Message:    "Keys not available: " + err.Error(),
+		}, err
+	}
 
 	// Marshal request into JSON
 	data, err := json.Marshal(request)
