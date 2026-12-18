@@ -65,3 +65,9 @@ cmd/server/__debug*
 /keys/*
 
 _pg_data
+# Windows installer build output
+installer/CustomActions/bin/
+installer/CustomActions/obj/
+
+# Windows resources made by setup-app/build.sh
+setup-app/*.syso
