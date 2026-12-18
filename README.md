@@ -105,6 +105,54 @@ rapid-bridge init app --slug <application-slug>
 - Choice to generate or provide keys.
 - If providing keys, prompts for file paths to RSA and Ed25519 public/private keys.
 
+**Optional Flags (to run without prompts):**
+- `--generate`: generate a new key pair without asking.
+- `--new-keys`: make a new key version for an application that already has keys, without asking.
+- `--valid-days <1-365>`: validity of both new keys. Without it, RSA keys are valid for 90 days and Ed25519 keys for 365. The Rapid portal accepts up to one year.
+- `--json`: print only a JSON object on stdout: `slug`, `key_version`, `rsa_keys_valid_until`, `ed25519_keys_valid_until`, `rsa_public_key` and `ed25519_public_key` (PEM), `valid_until`, `fingerprint` and `upload_links`, one `{bank, url}` per bank set up here (see [Uploading keys](#uploading-keys)). On failure it prints `{"error": "..."}`. The exit code is non-zero on failure either way. `--json` needs `--generate`, and for an application that already has keys, `--new-keys`; the command fails rather than prompt.
+
+```bash
+rapid-bridge init app --slug dummy-app --generate --new-keys --valid-days 365 --json
+```
+
+An application doesn't belong to a bank. It can call any bank whose portal has its public keys. When it finishes, `init app` prints the fingerprint and an upload link for each bank set up here; with no bank set up yet, it prints the keys to enter by hand.
+
+Older key versions stay on disk and keep working: requests that send an older `X-Key-Version` are signed with that version's keys. Send the new version only after its public keys have been uploaded to the portal.
+
+### keys show
+
+Prints the upload links and fingerprint for an application's newest keys again, as `init app` does after making them. Use it after adding a bank.
+
+```bash
+rapid-bridge keys show --slug dummy-app
+rapid-bridge keys show --slug dummy-app --bank abcBank --json
+```
+
+- `--bank <bank-slug>`: show only this bank's link. Without it, every bank set up here gets one.
+- `--json`: the same object as `init app --json`.
+
+### Uploading keys
+
+Each bank an application calls needs the application's public keys before it accepts requests signed with them. A bank's upload link opens the portal's Upload Keys page with the keys filled in:
+
+```
+https://<portal>/dashboard/upload-keys?app=<slug>&v=<key version>&until=<YYYY-MM-DD, UTC>&ed=<key>&rsa=<key>
+```
+
+`<portal>` is scheme and host of the bank's `--rapidUrl`. Each key is its DER bytes in unpadded base64url. The user logs in, chooses the business, and installs the keys on the application or on one or more of its linked accounts.
+
+The fingerprint lets the user check that the portal got the same keys. The portal computes the same value: SHA-256 of these five lines, each ending in `\n`, then the first 80 bits in Crockford base32, in groups of four, for example `GWCA-PAB1-HDRV-GQKF`.
+
+```
+key_version=<key version>
+ed25519_public_key=<ED25519 key DER, standard base64>
+ed25519_key_valid_until=<until>T00:00:00Z
+rsa_public_key=<RSA key DER, standard base64>
+rsa_key_valid_until=<until>T00:00:00Z
+```
+
+`<until>` is the date in the link, the UTC date of the earlier of the two keys' expiry. The portal sends a date as midnight UTC. The portal's upload page shows the same fingerprint. Rapid Bridge Setup shows the same link and fingerprint; both use `pkg/keyupload`.
+
 ### 2. init bank
 
 Initializes a bank configuration.
@@ -120,7 +168,7 @@ rapid-bridge init bank --slug abcBank --rapidUrl https://portal.bankabc.rapidlin
 
 **Required Flags:**
 - `--slug`: The unique identifier for the bank.
-- `--rapidUrl`: The Rapid public portal URL.
+- `--rapidUrl`: The Rapid public portal URL. A URL with no path, such as `https://portal.bankabc.rapidlinks.io`, is taken as the portal address: the bridge uses `/api/v1` on it, and `/connect` for `--rapidAPIUrl` unless that is given.
 - `--rapidAPIUrl`: The Rapid API URL.
 
 **Workflow:**
@@ -137,24 +185,29 @@ rapid-bridge init bank --slug abcBank --rapidUrl https://portal.bankabc.rapidlin
 - Choice to fetch or provide keys.
 - If providing keys, prompts for file paths to RSA and Ed25519 public keys.
 
+**Optional Flags (to run without prompts):**
+- `--fetch`: fetch the bank's public keys without asking.
+- `--overwrite`: replace the URLs and keys of a bank that is already set up, without asking.
+- `--json`: print only a JSON object on stdout: `slug`, `rapid_url`, `rapid_api_url` and `token_url`, or `{"error": "..."}`. It needs `--fetch`, and for a bank already set up, `--overwrite`; the command fails rather than prompt.
+
 ### 3. init server
 
-Initializes the backend server configuration.
+Starts the bridge server.
 
 **Usage:**
 ```bash
 rapid-bridge init server
 ```
 
-**Workflow:**
-This command is registered in the CLI, but the specific flags and interactive prompts depend on the implementation in `cmd/server/server.go`. Typically, it will set up the backend server environment and configuration.
+The server reads `.env` (see below) and `_rapid_bridge_data`. It exits with an error if the port is already in use or the TLS certificate can't be read. Ctrl+C stops it cleanly. On Windows it can also run as a service: when the Service Control Manager starts it, it reports its state and stops on Stop and Shutdown. Pass `--home` so the service finds its files.
 
 ## General Notes
 
 - All commands support the `--help` flag for more information.
 - Configuration and key files are stored under the `_rapid_bridge_data` directory.
-- All initialization commands are interactive and will prompt for user input as needed.
-- Only the flags and options described above are currently supported.
+- Without the optional flags, the initialization commands are interactive and prompt for input.
+- `--home <folder>` (or the `RAPID_BRIDGE_HOME` environment variable) makes any command use `.env` and `_rapid_bridge_data` in that folder instead of the current one.
+- Slugs and key versions may contain only letters, digits, `.`, `_` and `-`. They become folder names, so the bridge refuses anything else, in headers and in `--slug`.
 
 ## CLI Environment Requirements
 
@@ -166,6 +219,33 @@ A `.env` file must be present in the same directory as the `rapid-bridge` execut
 ```env
 SERVER_PORT=:8080
 ```
+
+`SERVER_PORT=:8080` listens on every network interface. `SERVER_PORT=127.0.0.1:8080` accepts connections from this machine only.
+
+These settings are optional. Leaving them out keeps the original behaviour. They can also be set as environment variables.
+
+| Setting | Effect |
+|---|---|
+| `BRIDGE_PROXY_URL` | Proxy for calls to Rapid: `http://`, `https://` or `socks5://`, e.g. `http://proxy.example.com:8080` or `http://user:password@host:port`. Without it, the `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` environment variables apply. Proxies that need a Windows (NTLM) sign-in are not supported. |
+| `BRIDGE_LOG_FILE` | Write the server log to this file instead of the console. It is rotated at 10 MB, keeping 5 old files. |
+| `BRIDGE_LOG_RAPID_RESPONSES` | `true` logs the full body of every reply from Rapid. Off by default, when only the status and size are logged, because replies hold account details. |
+| `BRIDGE_TLS_CERT_FILE`, `BRIDGE_TLS_KEY_FILE` | Serve HTTPS with this certificate and key. The Windows installer makes a self-signed one for 127.0.0.1. Set both or neither. |
+| `BRIDGE_ACCESS_KEY` | Turns on local mode (below). At least 32 characters; use letters and digits only, because `#` starts a comment in `.env`. |
+
+### Local mode
+
+Local mode is for a bridge that serves programs on the same computer, such as a spreadsheet or a desktop accounting program. Turn it on by setting `BRIDGE_ACCESS_KEY`, and set `SERVER_PORT` to `127.0.0.1:<port>`.
+
+In local mode:
+- Every request must send the key in the `X-Bridge-Access-Key` header. This applies to all routes, including `/swagger`. The header is never forwarded to Rapid.
+- `POST /api/v1/application/register` is off: a program holding the access key could otherwise make keys and change `core.json`. Add applications with `rapid-bridge init app` (or Rapid Bridge Setup on Windows).
+- CORS is off, so web pages can't call the bridge from a browser.
+- Only `Authorization`, `Content-Type`, `Accept`, `X-Request-Id`, `X-Source-Slug`, `X-Destination-Slug` and `X-Key-Version` are forwarded to Rapid.
+- `GET /api/v1/setup` reports what has been set up in this bridge. For each bank it lists the URLs, the token URL and whether its public keys have been fetched. For each application it lists the current key version, its validity and every key version with private keys on disk. It contains no secrets or private keys, and it reads the files on every call, so changes made with the CLI show up without a restart.
+
+With HTTPS on as well, a program that takes over the port while the bridge is stopped can't pose as the bridge, because it doesn't have the certificate's key.
+
+Who can call the bridge is decided by who can read the access key. The Windows installer publishes it in `HKLM\SOFTWARE\RapidBridge`, which every user of the PC can read, and adds the certificate to the machine's trusted roots, so every user and program on that PC can use the bridge with the applications set up in it. Install it only on PCs whose users may all use those applications.
 
 ### _rapid_bridge_data folder
 A folder named `_rapid_bridge_data` must exist in the same directory as the `rapid-bridge` executable.

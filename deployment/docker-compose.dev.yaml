@@ -10,6 +10,8 @@ services:
       dockerfile: deployment/Dockerfile
     environment:
       - TZ=Asia/Kathmandu
+      # Log Rapid reply bodies, as before the setting existed.
+      - BRIDGE_LOG_RAPID_RESPONSES=true
     ports:
       - "8080:8081"
     networks:
