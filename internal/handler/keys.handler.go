@@ -2,6 +2,7 @@ package handler
 
 import (
 	"fmt"
+	"os"
 	"rapid-bridge/internal/service"
 )
 
@@ -10,7 +11,7 @@ type KeyHandler struct {
 }
 
 func (k *KeyHandler) HandleApplicationGenerateKeyPair(applicationSlug string, ulid string) error {
-	fmt.Println("Generating key pair...", ulid)
+	fmt.Fprintln(os.Stderr, "Generating key pair...", ulid)
 	return k.Service.GenerateAndSaveApplicationKeys(applicationSlug, ulid)
 }
 

@@ -7,6 +7,10 @@ const To = "X-Destination-Slug"
 const RapidUrl = "X-Rapid-Url"
 const KeyVersion = "X-Key-Version"
 
+// AccessKeyHeader carries the bridge's local access key (BRIDGE_ACCESS_KEY).
+// It is checked by the bridge and never forwarded to Rapid.
+const AccessKeyHeader = "X-Bridge-Access-Key"
+
 const Application = "application"
 const Bank = "bank"
 

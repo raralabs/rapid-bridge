@@ -136,9 +136,10 @@ func (hc HttpClient) GET(baseUrl string, headers map[string]string, queryParam m
 	return &port.HttpResponse{StatusCode: resp.StatusCode, Data: mainResponse}, nil
 }
 
-func NewHttpClient(logger port.Logger) HttpClient {
+// NewHttpClient wraps client, the one made by NewOutbound.
+func NewHttpClient(logger port.Logger, client *http.Client) HttpClient {
 	return HttpClient{
 		logger: logger,
-		client: &http.Client{},
+		client: client,
 	}
 }
