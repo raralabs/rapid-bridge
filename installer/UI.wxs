@@ -1,0 +1,322 @@
+<!--
+  Installer screens, as approved in mockups/rapid-bridge-round5.html:
+    install:  Welcome -> Ready -> Progress -> Finished (opens Setup's wizard)
+    upgrade:  Welcome -> Ready -> Progress -> Finished
+    modify:   Change, repair or remove -> Advanced -> Ready -> Finished
+                                       -> Remove -> Finished
+  Started from RapidBridge-<version>-x64.exe the screens already
+  run with administrator rights (Privileged), so Install shows no shield and
+  Windows doesn't ask again; started from the .msi, Windows asks at Install.
+  Advanced… (bottom left of Welcome and Ready) opens the
+  Advanced window over the page: proxy and port. The port is 18443 and the
+  connection direct unless someone changes them there. Whether the service
+  starts with Windows is a box on the Ready page; off unless ticked.
+  Finish on a new install opens Rapid Bridge Setup's wizard: the programs
+  that will use Rapid Bridge, the bank, their keys. These screens show only
+  when someone opens the .msi itself: the .exe installs it from Setup's own
+  window, with them off.
+  Progress, error and cancel screens are WiX's own (WixUI_Common).
+  Dialogs are 370 x 270 dialog units, like WiX's.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <Binary Id="RB_CustomActions" SourceFile="$(CustomActionsDll)" />
+    <CustomAction Id="RB_CheckSettings" BinaryRef="RB_CustomActions" DllEntry="CheckSettings" Execute="immediate" Return="check" />
+    <CustomAction Id="RB_CheckAdvanced" BinaryRef="RB_CustomActions" DllEntry="CheckAdvanced" Execute="immediate" Return="check" />
+    <CustomAction Id="RB_SplitProxy" BinaryRef="RB_CustomActions" DllEntry="SplitProxy" Execute="firstSequence" Return="ignore" />
+    <CustomAction Id="RB_LaunchSetup" BinaryRef="RB_CustomActions" DllEntry="LaunchSetup" Execute="immediate" Return="ignore" />
+
+    <UI Id="RapidBridgeUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <TextStyle Id="RB_Font_Bold" FaceName="Segoe UI" Size="8" Bold="yes" />
+      <TextStyle Id="RB_Font_Error" FaceName="Segoe UI" Size="8" Red="192" Green="0" Blue="0" />
+      <TextStyle Id="RB_Font_Side" FaceName="Segoe UI" Size="11" Bold="yes" Red="255" Green="255" Blue="255" />
+      <TextStyle Id="RB_Font_SideSmall" FaceName="Segoe UI" Size="8" Red="255" Green="255" Blue="255" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="CancelDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <!-- Windows' own text blames privileges; for the bridge the usual cause is the port. -->
+      <Error Id="1920" Message="Rapid Bridge did not start. Another program may be using port [PORT]; choose another port. The reason is at the end of [CommonAppDataFolder]RapidBridge\logs\bridge.log." />
+
+      <ProgressText Action="RB_Configure" Message="Writing settings, creating the access key and the security certificate" />
+      <ProgressText Action="RB_Verify" Message="Checking that Rapid Bridge answers" />
+      <ProgressText Action="RB_FirstBank" Message="Adding the bank and making the application's keys" />
+      <ProgressText Action="RB_Remove" Message="Removing the certificate from Windows" />
+
+      <!-- 1. Welcome -->
+      <Dialog Id="RB_WelcomeDlg" Width="370" Height="270" Title="Rapid Bridge Setup">
+        <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
+        <Control Id="SideName" Type="Text" X="12" Y="16" Width="105" Height="16" Transparent="yes" NoPrefix="yes" Text="{\RB_Font_Side}Rapid Bridge" />
+        <Control Id="SideVersion" Type="Text" X="12" Y="34" Width="105" Height="12" Transparent="yes" NoPrefix="yes" Text="{\RB_Font_SideSmall}Version [ProductVersion]" />
+        <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Bigger}Welcome to Rapid Bridge Setup" />
+        <Control Id="Upgrade" Type="Text" X="135" Y="62" Width="220" Height="26" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="WIX_UPGRADE_DETECTED"
+                 Text="This updates Rapid Bridge to version [ProductVersion]. Your banks and keys are kept." />
+        <Control Id="Body" Type="Text" X="135" Y="90" Width="220" Height="100" Transparent="yes" NoPrefix="yes"
+                 Text="Rapid Bridge lets programs on this PC, such as accounting or ERP software, talk to your bank securely.&#13;&#10;&#13;&#10;It runs in the background as a Windows service and only accepts connections from this PC.&#13;&#10;&#13;&#10;Click Next to continue." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Advanced" Type="PushButton" X="10" Y="243" Width="66" Height="17" Text="&amp;Advanced…">
+          <?include AdvancedOpen.wxi ?>
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Disabled="yes" Text="&amp;Back" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Next">
+          <Publish Event="NewDialog" Value="RB_ReadyDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <!-- 2. Advanced (a window over the page) -->
+      <Dialog Id="RB_AdvancedDlg" Width="270" Height="238" Title="Advanced">
+        <Control Id="NetGroup" Type="GroupBox" X="8" Y="6" Width="254" Height="140" Text="Internet connection to the bank" />
+        <Control Id="ProxyMode" Type="RadioButtonGroup" X="16" Y="20" Width="230" Height="28" Property="PROXY_MODE">
+          <RadioButtonGroup Property="PROXY_MODE">
+            <RadioButton Value="direct" X="0" Y="0" Width="220" Height="12" Text="Connect &amp;directly" />
+            <RadioButton Value="proxy" X="0" Y="14" Width="220" Height="12" Text="Use a pro&amp;xy server" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="HostLabel" Type="Text" X="30" Y="54" Width="40" Height="10" Text="Add&amp;ress" />
+        <Control Id="Host" Type="Edit" X="72" Y="52" Width="112" Height="14" Property="PROXY_HOST" Text="{200}"
+                 DisableCondition="PROXY_MODE&lt;&gt;&quot;proxy&quot;" EnableCondition="PROXY_MODE=&quot;proxy&quot;" />
+        <Control Id="ProxyPortLabel" Type="Text" X="190" Y="54" Width="20" Height="10" Text="P&amp;ort" />
+        <Control Id="ProxyPort" Type="Edit" X="212" Y="52" Width="42" Height="14" Property="PROXY_PORT" Text="{5}"
+                 DisableCondition="PROXY_MODE&lt;&gt;&quot;proxy&quot;" EnableCondition="PROXY_MODE=&quot;proxy&quot;" />
+        <Control Id="Auth" Type="CheckBox" X="30" Y="72" Width="224" Height="12" Property="PROXY_AUTH" CheckBoxValue="1"
+                 Text="The proxy needs a user name and &amp;password"
+                 DisableCondition="PROXY_MODE&lt;&gt;&quot;proxy&quot;" EnableCondition="PROXY_MODE=&quot;proxy&quot;" />
+        <Control Id="UserLabel" Type="Text" X="42" Y="90" Width="40" Height="10" Text="&amp;User" />
+        <Control Id="User" Type="Edit" X="84" Y="88" Width="170" Height="14" Property="PROXY_USER" Text="{100}"
+                 DisableCondition="PROXY_MODE&lt;&gt;&quot;proxy&quot; OR PROXY_AUTH&lt;&gt;&quot;1&quot;"
+                 EnableCondition="PROXY_MODE=&quot;proxy&quot; AND PROXY_AUTH=&quot;1&quot;" />
+        <Control Id="PasswordLabel" Type="Text" X="42" Y="106" Width="40" Height="10" Text="Pass&amp;word" />
+        <Control Id="Password" Type="Edit" X="84" Y="104" Width="170" Height="14" Property="PROXY_PASSWORD" Password="yes" Text="{100}"
+                 DisableCondition="PROXY_MODE&lt;&gt;&quot;proxy&quot; OR PROXY_AUTH&lt;&gt;&quot;1&quot;"
+                 EnableCondition="PROXY_MODE=&quot;proxy&quot; AND PROXY_AUTH=&quot;1&quot;" />
+        <Control Id="ProxyHint" Type="Text" X="30" Y="122" Width="224" Height="10" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="PROXY_CHECK&lt;&gt;&quot;invalid&quot; AND NOT SAVED_PORT" HideCondition="PROXY_CHECK=&quot;invalid&quot; OR SAVED_PORT"
+                 Text="Ask your IT team if you are not sure." />
+        <Control Id="ProxyHintSaved" Type="Text" X="30" Y="122" Width="224" Height="20" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="PROXY_CHECK&lt;&gt;&quot;invalid&quot; AND SAVED_PORT" HideCondition="PROXY_CHECK=&quot;invalid&quot; OR NOT SAVED_PORT"
+                 Text="Ask your IT team if you are not sure. Leave the password empty to keep the saved one." />
+        <Control Id="ProxyInvalid" Type="Text" X="30" Y="122" Width="224" Height="20" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="PROXY_CHECK=&quot;invalid&quot;" HideCondition="PROXY_CHECK&lt;&gt;&quot;invalid&quot;"
+                 Text="{\RB_Font_Error}Enter the proxy's address and port, for example proxy.corp.local and 8080. Spaces, quotes and backslashes are not allowed." />
+
+        <Control Id="PcGroup" Type="GroupBox" X="8" Y="150" Width="254" Height="52" Text="This PC" />
+        <Control Id="PortLabel" Type="Text" X="16" Y="166" Width="112" Height="10" Text="Port for pro&amp;grams on this PC" />
+        <Control Id="Port" Type="Edit" X="130" Y="164" Width="44" Height="14" Property="PORT" Text="{5}" />
+        <Control Id="PortHint" Type="Text" X="16" Y="182" Width="240" Height="18" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="PORT_CHECK&lt;&gt;&quot;inuse&quot; AND PORT_CHECK&lt;&gt;&quot;invalid&quot;"
+                 HideCondition="PORT_CHECK=&quot;inuse&quot; OR PORT_CHECK=&quot;invalid&quot;"
+                 Text="Change it only if another program already uses this port." />
+        <Control Id="PortInUse" Type="Text" X="16" Y="182" Width="240" Height="18" Hidden="yes" NoPrefix="yes"
+                 ShowCondition="PORT_CHECK=&quot;inuse&quot;" HideCondition="PORT_CHECK&lt;&gt;&quot;inuse&quot;"
+                 Text="{\RB_Font_Error}Another program is using this port, or Windows has reserved it. Choose another, for example 18444." />
+        <Control Id="PortInvalid" Type="Text" X="16" Y="182" Width="240" Height="18" Hidden="yes" NoPrefix="yes"
+                 ShowCondition="PORT_CHECK=&quot;invalid&quot;" HideCondition="PORT_CHECK&lt;&gt;&quot;invalid&quot;"
+                 Text="{\RB_Font_Error}Enter a number from 1024 to 65535." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="208" Width="270" Height="0" />
+        <Control Id="OK" Type="PushButton" X="146" Y="214" Width="56" Height="17" Default="yes" Text="OK">
+          <Publish Event="DoAction" Value="RB_CheckAdvanced" Order="1" />
+          <Publish Property="RB_ADV_OK" Value="1" Order="2" Condition="RB_SETTINGS_OK=&quot;1&quot;" />
+          <Publish Event="EndDialog" Value="Return" Order="3" Condition="RB_SETTINGS_OK=&quot;1&quot;" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="206" Y="214" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Property="PORT" Value="[RB_OLD_PORT]" Order="1" />
+          <Publish Property="PROXY_MODE" Value="[RB_OLD_PROXY_MODE]" Order="2" />
+          <Publish Property="PROXY_HOST" Value="[RB_OLD_PROXY_HOST]" Order="3" />
+          <Publish Property="PROXY_PORT" Value="[RB_OLD_PROXY_PORT]" Order="4" />
+          <Publish Property="PROXY_AUTH" Value="[RB_OLD_PROXY_AUTH]" Order="5" />
+          <Publish Property="PROXY_USER" Value="[RB_OLD_PROXY_USER]" Order="6" />
+          <Publish Property="PROXY_PASSWORD" Value="{}" Order="7" />
+          <Publish Property="PORT_CHECK" Value="{}" Order="8" />
+          <Publish Property="PROXY_CHECK" Value="{}" Order="9" />
+          <Publish Event="EndDialog" Value="Return" Order="10" />
+        </Control>
+      </Dialog>
+
+      <!-- 3. Ready (install, upgrade or change) -->
+      <Dialog Id="RB_ReadyDlg" Width="370" Height="270" Title="Rapid Bridge Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="TitleInstall" Type="Text" X="15" Y="7" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="NOT Installed" Text="{\WixUI_Font_Title}Ready to install Rapid Bridge" />
+        <Control Id="TitleChange" Type="Text" X="15" Y="7" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="Installed" Text="{\WixUI_Font_Title}Ready to change Rapid Bridge" />
+        <Control Id="DescInstall" Type="Text" X="25" Y="23" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="NOT Installed" Text="Click Install to begin." />
+        <Control Id="DescChange" Type="Text" X="25" Y="23" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="Installed" Text="Click Change to apply the new settings. The service restarts." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="L1" Type="Text" X="20" Y="60" Width="80" Height="12" NoPrefix="yes" Text="Program" />
+        <Control Id="V1" Type="Text" X="100" Y="60" Width="255" Height="12" NoPrefix="yes" Text="[INSTALLFOLDER]" />
+        <Control Id="L2" Type="Text" X="20" Y="78" Width="80" Height="12" NoPrefix="yes" Text="Banks and keys" />
+        <Control Id="V2" Type="Text" X="100" Y="78" Width="255" Height="24" NoPrefix="yes" Text="[CommonAppDataFolder]RapidBridge&#13;&#10;Only administrators can open this folder." />
+        <Control Id="L3" Type="Text" X="20" Y="108" Width="80" Height="12" NoPrefix="yes" Text="Address" />
+        <Control Id="V3" Type="Text" X="100" Y="108" Width="255" Height="12" NoPrefix="yes" Text="https://127.0.0.1:[PORT]" />
+        <Control Id="L4" Type="Text" X="20" Y="126" Width="80" Height="12" NoPrefix="yes" Text="Bank connection" />
+        <Control Id="V4Direct" Type="Text" X="100" Y="126" Width="255" Height="12" NoPrefix="yes" Hidden="yes" ShowCondition="PROXY_MODE&lt;&gt;&quot;proxy&quot;" Text="Direct" />
+        <Control Id="V4Proxy" Type="Text" X="100" Y="126" Width="255" Height="12" NoPrefix="yes" Hidden="yes" ShowCondition="PROXY_MODE=&quot;proxy&quot;" Text="Through proxy [PROXY_SHOW]" />
+        <Control Id="StartWithWindows" Type="CheckBox" X="20" Y="150" Width="335" Height="12" Property="START_WITH_WINDOWS" CheckBoxValue="1"
+                 Text="&amp;Start Rapid Bridge when Windows starts" />
+        <Control Id="StartHint" Type="Text" X="33" Y="164" Width="322" Height="20" NoPrefix="yes"
+                 Text="Otherwise it starts when a program needs it, or from Start &gt; Rapid Bridge Setup." />
+        <Control Id="PortTaken" Type="Text" X="20" Y="190" Width="335" Height="22" Hidden="yes" NoPrefix="yes"
+                 ShowCondition="PORT_CHECK=&quot;inuse&quot;" HideCondition="PORT_CHECK&lt;&gt;&quot;inuse&quot;"
+                 Text="{\RB_Font_Error}Another program is using port [PORT]. Choose another in Advanced…" />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Advanced" Type="PushButton" X="10" Y="243" Width="66" Height="17" Text="&amp;Advanced…">
+          <?include AdvancedOpen.wxi ?>
+        </Control>
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back">
+          <Publish Event="NewDialog" Value="RB_MaintenanceDlg" Condition="Installed" />
+          <Publish Event="NewDialog" Value="RB_WelcomeDlg" Condition="NOT Installed" />
+        </Control>
+        <!-- Install checks the port first: 18443 may be taken on this PC
+             even when nobody opened Advanced. The shield shows only when
+             Windows will still ask for administrator rights. -->
+        <Control Id="Install" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Hidden="yes" ShowCondition="NOT Installed AND Privileged" Text="&amp;Install">
+          <Publish Event="DoAction" Value="RB_CheckSettings" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" Condition="RB_SETTINGS_OK=&quot;1&quot;" />
+        </Control>
+        <Control Id="InstallShield" Type="PushButton" X="236" Y="243" Width="56" Height="17" ElevationShield="yes" Hidden="yes" ShowCondition="NOT Installed AND NOT Privileged" Text="&amp;Install">
+          <Publish Event="DoAction" Value="RB_CheckSettings" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" Condition="RB_SETTINGS_OK=&quot;1&quot;" />
+        </Control>
+        <Control Id="Change" Type="PushButton" X="236" Y="243" Width="56" Height="17" Hidden="yes" ShowCondition="Installed AND Privileged" Text="&amp;Change">
+          <Publish Event="DoAction" Value="RB_CheckSettings" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" Condition="RB_SETTINGS_OK=&quot;1&quot;" />
+        </Control>
+        <Control Id="ChangeShield" Type="PushButton" X="236" Y="243" Width="56" Height="17" ElevationShield="yes" Hidden="yes" ShowCondition="Installed AND NOT Privileged" Text="&amp;Change">
+          <Publish Event="DoAction" Value="RB_CheckSettings" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" Condition="RB_SETTINGS_OK=&quot;1&quot;" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <!-- 4. Finished (install, change, repair or remove) -->
+      <Dialog Id="RB_FinishedDlg" Width="370" Height="270" Title="Rapid Bridge Setup">
+        <Control Id="Bitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="234" TabSkip="no" Text="WixUI_Bmp_Dialog" />
+        <Control Id="SideName" Type="Text" X="12" Y="16" Width="105" Height="16" Transparent="yes" NoPrefix="yes" Text="{\RB_Font_Side}Rapid Bridge" />
+        <Control Id="SideVersion" Type="Text" X="12" Y="34" Width="105" Height="12" Transparent="yes" NoPrefix="yes" Text="{\RB_Font_SideSmall}Version [ProductVersion]" />
+
+        <!-- New install: next, the programs and the bank, in Rapid Bridge Setup. -->
+        <Control Id="TitleInstalled" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" Text="{\WixUI_Font_Bigger}Rapid Bridge is installed" />
+        <Control Id="BodyInstalled" Type="Text" X="135" Y="66" Width="220" Height="84" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="NOT Installed AND NOT WIX_UPGRADE_DETECTED"
+                 Text="It runs at https://127.0.0.1:[PORT].&#13;&#10;&#13;&#10;Next, choose the programs that will use Rapid Bridge and add your bank." />
+        <Control Id="LaunchSetup" Type="CheckBox" X="135" Y="156" Width="220" Height="14" Hidden="yes" Property="LAUNCH_SETUP" CheckBoxValue="1"
+                 ShowCondition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" Text="&amp;Set up programs and a bank now" />
+        <Control Id="LaunchHint" Type="Text" X="148" Y="172" Width="207" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" Text="You can also do it later from Start &gt; Rapid Bridge Setup." />
+        <!-- Upgrade: the banks are already there. -->
+        <Control Id="TitleUpgraded" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="NOT Installed AND WIX_UPGRADE_DETECTED" Text="{\WixUI_Font_Bigger}Rapid Bridge is updated" />
+        <Control Id="BodyUpgraded" Type="Text" X="135" Y="66" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="NOT Installed AND WIX_UPGRADE_DETECTED"
+                 Text="It runs at https://127.0.0.1:[PORT]. Your banks and keys are kept." />
+
+        <Control Id="TitleChanged" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="Installed AND NOT REMOVE" Text="{\WixUI_Font_Bigger}Rapid Bridge is updated and running" />
+        <Control Id="BodyChanged" Type="Text" X="135" Y="66" Width="220" Height="60" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="Installed AND NOT REMOVE" Text="It answers at https://127.0.0.1:[PORT] for programs on this PC." />
+
+        <Control Id="TitleRemoved" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="Installed AND REMOVE" Text="{\WixUI_Font_Bigger}Rapid Bridge is removed" />
+        <Control Id="BodyRemoved" Type="Text" X="135" Y="66" Width="220" Height="80" Transparent="yes" NoPrefix="yes" Hidden="yes"
+                 ShowCondition="Installed AND REMOVE"
+                 Text="Your banks and keys are still in [CommonAppDataFolder]RapidBridge. Reinstalling picks them up again." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Disabled="yes" Text="&amp;Back" />
+        <Control Id="Finish" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="&amp;Finish">
+          <Publish Event="DoAction" Value="RB_LaunchSetup" Order="1" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED AND LAUNCH_SETUP=&quot;1&quot;" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Disabled="yes" Text="Cancel" />
+      </Dialog>
+
+      <!-- 5. Change, repair or remove -->
+      <Dialog Id="RB_MaintenanceDlg" Width="370" Height="270" Title="Rapid Bridge Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="7" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Change, repair or remove" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Text="Choose what to do." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <!-- Change opens Advanced; its OK goes on to Ready. -->
+        <Control Id="ChangeButton" Type="PushButton" X="40" Y="62" Width="80" Height="17" Default="yes" Text="&amp;Change">
+          <Publish Property="RB_ADV_OK" Value="{}" Order="1" />
+          <?include AdvancedOpen.wxi ?>
+          <Publish Event="NewDialog" Value="RB_ReadyDlg" Order="20" Condition="RB_ADV_OK=&quot;1&quot;" />
+        </Control>
+        <Control Id="ChangeText" Type="Text" X="60" Y="82" Width="280" Height="20" NoPrefix="yes" Text="Change the port, the proxy or how Rapid Bridge starts." />
+        <Control Id="RepairButton" Type="PushButton" X="40" Y="110" Width="80" Height="17" ElevationShield="yes" Text="Re&amp;pair">
+          <Publish Event="ReinstallMode" Value="ecmus" />
+          <Publish Event="Reinstall" Value="All" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="RepairText" Type="Text" X="60" Y="130" Width="280" Height="20" NoPrefix="yes" Text="Fix missing or damaged files and the certificate." />
+        <Control Id="RemoveButton" Type="PushButton" X="40" Y="158" Width="80" Height="17" Text="&amp;Remove">
+          <Publish Event="NewDialog" Value="RB_RemoveDlg" />
+        </Control>
+        <Control Id="RemoveText" Type="Text" X="60" Y="178" Width="280" Height="20" NoPrefix="yes" Text="Uninstall Rapid Bridge from this PC." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Disabled="yes" Text="&amp;Back" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Disabled="yes" Text="&amp;Next" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <!-- 6. Remove -->
+      <Dialog Id="RB_RemoveDlg" Width="370" Height="270" Title="Rapid Bridge Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="7" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Remove Rapid Bridge" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Text="Click Remove to uninstall." />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control Id="Body" Type="Text" X="20" Y="60" Width="330" Height="120" NoPrefix="yes"
+                 Text="This stops the service, removes the program and removes the certificate from Windows.&#13;&#10;&#13;&#10;Your banks and keys in [CommonAppDataFolder]RapidBridge are kept, so reinstalling picks them up again. To remove them too, delete that folder after uninstalling.&#13;&#10;&#13;&#10;Secrets that other programs saved for the bank are not touched." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Back">
+          <Publish Event="NewDialog" Value="RB_MaintenanceDlg" />
+        </Control>
+        <Control Id="Remove" Type="PushButton" X="236" Y="243" Width="56" Height="17" ElevationShield="yes" Text="&amp;Remove">
+          <Publish Event="Remove" Value="All" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="RB_WelcomeDlg" Before="ProgressDlg" Condition="NOT Installed" />
+        <Show Dialog="RB_MaintenanceDlg" After="RB_WelcomeDlg" Condition="Installed AND NOT RESUME AND NOT Preselected" />
+        <Show Dialog="RB_FinishedDlg" OnExit="success" />
+      </InstallUISequence>
+      <AdminUISequence>
+        <Show Dialog="RB_FinishedDlg" OnExit="success" />
+      </AdminUISequence>
+    </UI>
+
+    <UIRef Id="WixUI_Common" />
+    <WixVariable Id="WixUIBannerBmp" Value="assets\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="assets\dialog.bmp" />
+  </Fragment>
+</Wix>

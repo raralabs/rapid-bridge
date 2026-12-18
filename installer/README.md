@@ -1,0 +1,78 @@
+# Windows installer
+
+One file ships: `RapidBridge-<version>-x64.exe`. It installs the bridge on one PC for programs on that PC, such as accounting or ERP software:
+
+- `C:\Program Files\Rapid Bridge\rapid-bridge.exe` and `RapidBridgeSetup.exe` (Rapid Bridge Setup, in the Start menu)
+- Windows service `RapidBridge`, running as its own virtual account `NT SERVICE\RapidBridge` rather than LocalSystem. It restarts 10 seconds after a crash. By default it does not start with Windows, and the install stops it again once it has checked it: it runs when a program or a person starts it. "Start Rapid Bridge when Windows starts" in Advanced (in the installer or in Rapid Bridge Setup), or `START_WITH_WINDOWS=1`, changes that.
+- Signed-in users (`INTERACTIVE`) may start and stop the service, without administrator rights, so a program on the PC can start the bridge when it needs it. They can't change or remove the service.
+- `C:\ProgramData\RapidBridge`: `.env`, `_rapid_bridge_data`, `certs`, `logs`. SYSTEM and Administrators have full control; the service account can read it and write only `logs`.
+- The bridge serves `https://127.0.0.1:<PORT>` (default 18443) in local mode, with a certificate made for this PC and added to the machine's trusted roots.
+- `HKLM\SOFTWARE\RapidBridge`: `Port`, `Address`, `AccessKey`, `CertThumbprint`, `Home`, `Proxy` (without its password), `StartWithWindows` (`1` or empty). Every local user can read it, so every user and program on the PC can call the bridge with the applications set up in it. Install it only where that is acceptable.
+
+The .exe holds the MSI (`RapidBridge-<version>-x64.msi`) and a copy of Rapid Bridge Setup. The code is in `launcher/`. The person sees one window, Setup's, from the first page to the last:
+
+1. The .exe starts as the person signed in, and asks Windows for administrator rights once, for a copy of itself (`/elevated <nonce> /documents <folder>`).
+2. That copy writes the MSI and Setup to a new temporary folder and runs Setup's installer window (`--install <msi> --handoff <nonce> --documents <folder>`). Setup installs the MSI through Windows Installer with its screens off and shows the progress itself (`setup-app/msi_windows.go`). After a new install it goes straight on to the wizard: programs, bank, keys, downloads (see `setup-app/README.md`). The copy then removes the files it wrote and exits with Windows Installer's exit code.
+3. Setup downloads the programs chosen, checking each file's size and SHA-256, into a new folder `C:\ProgramData\RapidBridge-download-<random>` that only administrators can write to (users may read and delete), and leaves a list of them in `HKLM\SOFTWARE\RapidBridge` (`SetupHandoff`, with the nonce; see `pkg/handoff`). The first part, still running as the person signed in, copies them into the folder chosen on the programs page (their Documents folder unless they changed it), checking each file again, removes them from Setup's folder and opens the ones ticked on the last page.
+
+Saving is the first part's job because the administrator may be someone else: IT typing their password at Windows' prompt. Setup, running with those rights, would save the file in IT's Documents folder, and a file it opened would run as IT. When the .exe already runs with administrator rights as the person signed in, Setup saves the files itself and opens them through Explorer, with the desktop's normal rights. `/quiet` runs msiexec directly, with no window.
+
+The MSI runs `rapid-bridge installer configure | verify | remove` (hidden commands, see `cmd/cli/installer_windows.go` and `internal/installer`). The bridge creates the access key and the certificate itself, so neither passes through the MSI or its logs. The proxy is hidden from the logs as well, and reaches the bridge on stdin (`--proxy-stdin`), not on a command line other users could see. Rapid Bridge Setup does the same when it changes the proxy.
+
+| Action | Result |
+|---|---|
+| Install | Writes the settings, then starts the service, checks it answers over HTTPS with the trusted certificate, and stops it again unless it starts with Windows. If any step fails, everything is undone. |
+| Change (Apps → Rapid Bridge → Modify) | Opens Advanced: new port, proxy or start with Windows; the service restarts if it is running. The key and certificate are kept. |
+| Repair (Apps → Rapid Bridge → Modify) | Puts back files and the certificate trust. Windows may ask for the installer file, because the copy the .exe wrote is gone: point it at the .msi from `/extract`. |
+| Upgrade (a newer .exe) | Keeps the port, proxy, start with Windows, access key and certificate. |
+| Remove (Apps → Rapid Bridge → Uninstall) | Removes the program, the service, the certificate trust and the registry settings. Keeps `C:\ProgramData\RapidBridge`: its keys are registered at the bank, so reinstalling picks them up. |
+
+## Silent install
+
+```
+RapidBridge-1.2.0-x64.exe /quiet [NAME=value ...] [/log FILE]
+RapidBridge-1.2.0-x64.exe /extract FOLDER
+```
+
+- `/quiet` installs with no screens (msiexec `/qn`). `/log FILE` writes Windows Installer's verbose log, with or without `/quiet`.
+- `NAME` is one of `PORT`, `PROXY_URL`, `START_WITH_WINDOWS`, `PORTAL`, `BANK`, `APP`.
+- `/extract FOLDER` writes `RapidBridge-<version>-x64.msi` into FOLDER and installs nothing. Group Policy software installation needs the .msi; the same properties work with `msiexec /i ... /qn`.
+- Any other argument is refused with exit code 87 and the usage text.
+- The exit code is msiexec's: 0, or 3010 when Windows needs a restart, or 1603 when the install failed.
+
+The .exe is a Windows program, not a console one, so `cmd` doesn't wait for it. Wait for it with `start /wait` or PowerShell's `Start-Process -Wait`:
+
+```
+start /wait RapidBridge-1.2.0-x64.exe /quiet PORT=18443 PROXY_URL=http://proxy.example.com:8080 /log C:\Windows\Temp\rapid-bridge.log
+start /wait RapidBridge-1.2.0-x64.exe /quiet PORTAL=portal.bankabc.rapidlinks.io BANK=abcbank APP=erp-abc
+```
+
+Without `PORT`, `PROXY_URL` and `START_WITH_WINDOWS`, an upgrade keeps the current values. `START_WITH_WINDOWS=1` starts the service with Windows; `START_WITH_WINDOWS=0` turns that off. The proxy must be `http://`, `https://` or `socks5://`.
+
+`PORTAL`, `BANK` and `APP` add the first bank and application, with one-year keys, on a new silent install (not on upgrades, and not in the window: there they fill in the wizard, and an `APP` that is a listed program's client ID is ticked). In the window, `PORT`, `PROXY_URL` and `START_WITH_WINDOWS` fill in its settings. The result is in `HKLM\SOFTWARE\RapidBridge`: `FirstBankResult` is `ok` or `error`, and `FirstBankMessage` says why it failed. The bank then needs the application's keys: open Rapid Bridge Setup.
+
+## Screens
+
+From the .exe, everything is in Setup's window. Install (or Update, when an older version is installed) has "Start Rapid Bridge when Windows starts" (off) and Advanced… for the proxy and the port for programs on this PC. Then Installing, with a progress bar and Cancel, and after a new install the wizard. When this version or a newer one is already installed, the window says so and installs nothing. If the install fails, the page shows Windows Installer's error and where its log is: `RapidBridge-<version>-install.log` in the administrator's `%TEMP%`, or the `/log FILE` given.
+
+The MSI's own screens (`UI.wxs`) show only when someone opens the .msi itself: Welcome → Ready → progress → Finished, with the same Advanced window. On a new install Finished has "Set up programs and a bank now", ticked, and Finish opens `RapidBridgeSetup.exe --wizard`; Setup then saves the programs itself. Install shows the administrator shield only when these screens run without administrator rights. The custom actions are in `CustomActions/CustomActions.cs`.
+
+## Building
+
+1. Build the bridge for Windows on any machine:
+
+   ```
+   GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o installer/out/rapid-bridge.exe ./cmd/main.go
+   ```
+
+2. Build Rapid Bridge Setup with `setup-app/build.sh`, which writes `out/RapidBridgeSetup.exe`.
+
+3. On Windows, with the .NET 8 SDK, WiX 5 (`dotnet tool install --global wix --version 5.0.2`) and Go:
+
+   ```
+   .\installer\build.ps1 -Version 1.2.0
+   ```
+
+   It builds `out\RapidBridge-1.2.0-x64.msi`, then `out\release\RapidBridge-1.2.0-x64.exe` around it, with the MSI and `RapidBridgeSetup.exe` inside. `-MsiOnly` stops after the MSI. The launcher embeds them only when built with `-tags withmsi`, which `build.ps1` passes; without the tag it still builds, from a fresh clone, but has neither inside.
+
+Neither file is code-signed yet, so Windows shows "Unknown publisher" in the UAC prompt.

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The events of every button that opens the Advanced window (UI.wxs):
+     note the current values so Cancel can put them back, then open it. -->
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Publish Property="RB_OLD_PORT" Value="[PORT]" Order="2" />
+  <Publish Property="RB_OLD_PROXY_MODE" Value="[PROXY_MODE]" Order="3" />
+  <Publish Property="RB_OLD_PROXY_HOST" Value="[PROXY_HOST]" Order="4" />
+  <Publish Property="RB_OLD_PROXY_PORT" Value="[PROXY_PORT]" Order="5" />
+  <Publish Property="RB_OLD_PROXY_AUTH" Value="[PROXY_AUTH]" Order="6" />
+  <Publish Property="RB_OLD_PROXY_USER" Value="[PROXY_USER]" Order="7" />
+  <Publish Property="PORT_CHECK" Value="{}" Order="8" />
+  <Publish Property="PROXY_CHECK" Value="{}" Order="9" />
+  <Publish Event="SpawnDialog" Value="RB_AdvancedDlg" Order="10" />
+</Include>

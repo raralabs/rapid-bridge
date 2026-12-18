@@ -1,0 +1,4 @@
+# Written by installer/build.ps1 for each build.
+package.msi
+RapidBridgeSetup.exe
+rsrc_windows_*.syso

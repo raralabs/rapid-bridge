@@ -1,0 +1,217 @@
+<!--
+  Rapid Bridge MSI: per-machine, 64-bit, runs the bridge as a Windows service
+  serving https://127.0.0.1:<PORT> to programs on this PC.
+
+  Build with build.ps1. What ships is RapidBridge-<version>-x64.exe
+  (launcher/), which holds this MSI and a copy of Rapid Bridge Setup.
+  Setup's window installs the MSI with these screens off and shows its
+  own; the .exe's /quiet maps to the silent install below and /extract
+  writes the MSI out for Group Policy. The screens in UI.wxs are for
+  someone who opens the .msi itself.
+
+  Silent install, optionally adding the first bank and application (keys
+  valid for one year). With the installer's screens these are ignored: its
+  Finished page opens Rapid Bridge Setup's wizard instead.
+    msiexec /i RapidBridge.msi /qn PORT=18443 PROXY_URL=http://proxy:8080
+        PORTAL=portal.bankabc.rapidlinks.io BANK=abcbank APP=treasury-abc
+
+  The service starts only when a program or a person starts it, unless
+  START_WITH_WINDOWS=1 (the box on the installer's Ready page, or Rapid
+  Bridge Setup's Advanced window). START_WITH_WINDOWS=0 turns it off again on an upgrade.
+
+  The installer itself never sees the access key or the bridge's keys: the
+  bridge creates them ("rapid-bridge installer configure"), so they can't end
+  up in MSI logs.
+-->
+<?define FirstBankCondition = "NOT Installed AND NOT WIX_UPGRADE_DETECTED AND FIRST_BANK=1 AND PORTAL AND BANK AND APP AND NOT REMOVE AND (UILevel=2 OR UILevel=3 OR UILevel=4)" ?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="Rapid Bridge"
+           Manufacturer="Rara Labs"
+           Version="$(Version)"
+           UpgradeCode="{6A4B1E2D-3F0C-4A57-9B8E-2C1D7E5F9A30}"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Rapid Bridge is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Launch Condition="VersionNT64" Message="Rapid Bridge needs 64-bit Windows." />
+
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <!-- The Rapid icon in Installed apps, taken from Setup's .exe. -->
+    <Icon Id="RapidBridgeSetup.exe" SourceFile="$(SetupExe)" />
+    <Property Id="ARPPRODUCTICON" Value="RapidBridgeSetup.exe" />
+
+    <!-- ===== Settings, remembered across Change, Repair and upgrades ===== -->
+    <!-- AppSearch overwrites command-line values, so a value given on the
+         command line is saved before it and put back after it. -->
+    <Property Id="PORT" Secure="yes">
+      <RegistrySearch Id="SavedPortForPort" Root="HKLM" Key="SOFTWARE\RapidBridge" Name="Port" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="SAVED_PORT" Secure="yes">
+      <RegistrySearch Id="SavedPort" Root="HKLM" Key="SOFTWARE\RapidBridge" Name="Port" Type="raw" Bitness="always64" />
+    </Property>
+    <!-- The proxy address may hold a password: keep it out of MSI logs. -->
+    <Property Id="PROXY_URL" Secure="yes" Hidden="yes">
+      <RegistrySearch Id="SavedProxy" Root="HKLM" Key="SOFTWARE\RapidBridge" Name="Proxy" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="RB_CMDLINE_PROXY" Hidden="yes" />
+    <!-- "1" or empty, so it works as the Advanced window's checkbox. -->
+    <Property Id="START_WITH_WINDOWS" Secure="yes">
+      <RegistrySearch Id="SavedStart" Root="HKLM" Key="SOFTWARE\RapidBridge" Name="StartWithWindows" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="RB_PROXY" Hidden="yes" />
+    <Property Id="RB_Configure" Hidden="yes" />
+    <Property Id="PROXY_MODE" Secure="yes" />
+    <!-- The Advanced window's proxy fields, split from PROXY_URL and put
+         back together by its OK button (CustomActions.cs). -->
+    <Property Id="PROXY_PASSWORD" Hidden="yes" />
+
+    <!-- ===== First bank (new installs only) ===== -->
+    <Property Id="FIRST_BANK" Value="1" Secure="yes" />
+    <Property Id="PORTAL" Secure="yes" />
+    <Property Id="BANK" Secure="yes" />
+    <Property Id="APP" Secure="yes" />
+    <CustomAction Id="RB_SaveCmdPort" Property="RB_CMDLINE_PORT" Value="[PORT]" Execute="firstSequence" />
+    <CustomAction Id="RB_RestoreCmdPort" Property="PORT" Value="[RB_CMDLINE_PORT]" Execute="firstSequence" />
+    <CustomAction Id="RB_DefaultPort" Property="PORT" Value="18443" Execute="firstSequence" />
+    <CustomAction Id="RB_SaveCmdProxy" Property="RB_CMDLINE_PROXY" Value="[PROXY_URL]" Execute="firstSequence" />
+    <CustomAction Id="RB_RestoreCmdProxy" Property="PROXY_URL" Value="[RB_CMDLINE_PROXY]" Execute="firstSequence" />
+    <CustomAction Id="RB_SaveCmdStart" Property="RB_CMDLINE_START" Value="[START_WITH_WINDOWS]" Execute="firstSequence" />
+    <CustomAction Id="RB_RestoreCmdStart" Property="START_WITH_WINDOWS" Value="[RB_CMDLINE_START]" Execute="firstSequence" />
+    <CustomAction Id="RB_StartOff" Property="START_WITH_WINDOWS" Value="{}" Execute="firstSequence" />
+    <CustomAction Id="RB_ProxyModeFromUrl" Property="PROXY_MODE" Value="proxy" Execute="firstSequence" />
+    <CustomAction Id="RB_DefaultProxyMode" Property="PROXY_MODE" Value="direct" Execute="firstSequence" />
+
+    <InstallUISequence>
+      <Custom Action="RB_SaveCmdPort" Before="AppSearch" Condition="PORT" />
+      <Custom Action="RB_RestoreCmdPort" After="AppSearch" Condition="RB_CMDLINE_PORT" />
+      <Custom Action="RB_DefaultPort" After="RB_RestoreCmdPort" Condition="NOT PORT" />
+      <Custom Action="RB_SaveCmdProxy" Before="AppSearch" Condition="PROXY_URL" />
+      <Custom Action="RB_RestoreCmdProxy" After="RB_DefaultPort" Condition="RB_CMDLINE_PROXY" />
+      <Custom Action="RB_ProxyModeFromUrl" After="RB_RestoreCmdProxy" Condition="PROXY_URL AND NOT PROXY_MODE" />
+      <Custom Action="RB_DefaultProxyMode" After="RB_ProxyModeFromUrl" Condition="NOT PROXY_MODE" />
+      <Custom Action="RB_SaveCmdStart" Before="AppSearch" Condition="START_WITH_WINDOWS" />
+      <Custom Action="RB_RestoreCmdStart" After="RB_DefaultProxyMode" Condition="RB_CMDLINE_START" />
+      <Custom Action="RB_StartOff" After="RB_RestoreCmdStart" Condition="START_WITH_WINDOWS&lt;&gt;&quot;1&quot;" />
+      <Custom Action="RB_SplitProxy" After="RB_DefaultProxyMode" />
+    </InstallUISequence>
+
+    <!-- ===== Files and service ===== -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Rapid Bridge" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Rapid Bridge">
+      <Component Id="BridgeService" Directory="INSTALLFOLDER" Bitness="always64">
+        <File Id="BridgeExe" Name="rapid-bridge.exe" Source="$(BridgeExe)" KeyPath="yes" />
+        <ServiceInstall Id="BridgeService"
+                        Name="RapidBridge"
+                        DisplayName="Rapid Bridge"
+                        Description="Signs, encrypts and forwards requests from programs on this PC to the bank's Rapid API."
+                        Type="ownProcess"
+                        Start="demand"
+                        ErrorControl="normal"
+                        Account="NT SERVICE\RapidBridge"
+                        Arguments="--home &quot;[CommonAppDataFolder]RapidBridge&quot; init server"
+                        Vital="yes">
+          <util:ServiceConfig FirstFailureActionType="restart"
+                              SecondFailureActionType="restart"
+                              ThirdFailureActionType="restart"
+                              RestartServiceDelayInSeconds="10"
+                              ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="BridgeService" Name="RapidBridge" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+      <!-- Rapid Bridge Setup: adds banks and applications, makes keys. It
+           asks for administrator rights when it opens. -->
+      <Component Id="SetupApp" Directory="INSTALLFOLDER" Bitness="always64">
+        <File Id="SetupExe" Name="RapidBridgeSetup.exe" Source="$(SetupExe)" KeyPath="yes">
+          <Shortcut Id="SetupShortcut" Directory="ProgramMenuFolder" Name="Rapid Bridge Setup"
+                    Description="Add banks and applications to Rapid Bridge and make their keys"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+        </File>
+      </Component>
+    </Feature>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <!-- "Set up programs and a bank now" on the Finished page, which opens
+         Rapid Bridge Setup's wizard (RB_LaunchSetup in UI.wxs). -->
+    <Property Id="LAUNCH_SETUP" Value="1" />
+
+    <!-- ===== Steps run by rapid-bridge.exe as SYSTEM ===== -->
+    <!-- configure: secures C:\ProgramData\RapidBridge (administrators and
+         the service account NT SERVICE\RapidBridge only), writes core.json
+         and .env, creates the access key and certificate (kept if present),
+         trusts the certificate, writes HKLM\SOFTWARE\RapidBridge, and
+         sets how the service starts (START_WITH_WINDOWS) and lets signed-in
+         users start and stop it, and restarts the service if it is running
+         (Change). The C# action sends
+         the proxy, which may hold a password, on stdin rather than on the
+         command line. The data is port|exe|home|start|proxy; the proxy is
+         last because it may contain "|". -->
+    <CustomAction Id="RB_ProxyArg" Property="RB_PROXY" Value="[PROXY_URL]" />
+    <SetProperty Id="RB_Configure" Before="RB_Configure" Sequence="execute"
+                 Value="[PORT]|[INSTALLFOLDER]rapid-bridge.exe|[CommonAppDataFolder]RapidBridge|[START_WITH_WINDOWS]|[RB_PROXY]" />
+    <CustomAction Id="RB_Configure" BinaryRef="RB_CustomActions" DllEntry="Configure"
+                  Execute="deferred" Impersonate="no" Return="check" HideTarget="yes" />
+
+    <SetProperty Id="RB_ConfigureRollback" Before="RB_ConfigureRollback" Sequence="execute"
+                 Value="&quot;[INSTALLFOLDER]rapid-bridge.exe&quot; --home &quot;[CommonAppDataFolder]RapidBridge&quot; installer remove" />
+    <CustomAction Id="RB_ConfigureRollback" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+
+    <!-- verify: the service answers over HTTPS with a certificate Windows
+         trusts. A failure undoes the install. ServiceControl starts the
+         service for this check; verify then stops it again unless
+         START_WITH_WINDOWS is on, so programs or the user start it. -->
+    <SetProperty Id="RB_Verify" Before="RB_Verify" Sequence="execute"
+                 Value="&quot;[INSTALLFOLDER]rapid-bridge.exe&quot; --home &quot;[CommonAppDataFolder]RapidBridge&quot; installer verify" />
+    <CustomAction Id="RB_Verify" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="check" />
+
+    <!-- remove: takes the certificate out of the trusted roots and deletes
+         the registry settings. Keys and banks in ProgramData are kept. -->
+    <SetProperty Id="RB_Remove" Before="RB_Remove" Sequence="execute"
+                 Value="&quot;[INSTALLFOLDER]rapid-bridge.exe&quot; --home &quot;[CommonAppDataFolder]RapidBridge&quot; installer remove" />
+    <CustomAction Id="RB_Remove" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!-- first bank, silent installs only: Rapid Bridge Setup adds the bank
+         and the application with one-year keys, and writes the result to
+         HKLM\SOFTWARE\RapidBridge (FirstBankResult, FirstBankMessage, ...).
+         A failure doesn't stop the install: the bridge works, and the bank
+         can be added later in Setup. -->
+    <SetProperty Id="RB_FirstBank" Before="RB_FirstBank" Sequence="execute"
+                 Value="&quot;[INSTALLFOLDER]RapidBridgeSetup.exe&quot; --first-bank --portal &quot;[PORTAL]&quot; --bank &quot;[BANK]&quot; --app &quot;[APP]&quot;" />
+    <CustomAction Id="RB_FirstBank" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <!-- Silent installs skip the UI sequence, so the settings are read
+           here too ("firstSequence" runs them only once). -->
+      <Custom Action="RB_SaveCmdPort" Before="AppSearch" Condition="PORT" />
+      <Custom Action="RB_RestoreCmdPort" After="AppSearch" Condition="RB_CMDLINE_PORT" />
+      <Custom Action="RB_DefaultPort" After="RB_RestoreCmdPort" Condition="NOT PORT" />
+      <Custom Action="RB_SaveCmdProxy" Before="AppSearch" Condition="PROXY_URL" />
+      <Custom Action="RB_RestoreCmdProxy" After="RB_DefaultPort" Condition="RB_CMDLINE_PROXY" />
+      <Custom Action="RB_ProxyModeFromUrl" After="RB_RestoreCmdProxy" Condition="PROXY_URL AND NOT PROXY_MODE" />
+      <Custom Action="RB_DefaultProxyMode" After="RB_ProxyModeFromUrl" Condition="NOT PROXY_MODE" />
+      <Custom Action="RB_SaveCmdStart" Before="AppSearch" Condition="START_WITH_WINDOWS" />
+      <Custom Action="RB_RestoreCmdStart" After="RB_DefaultProxyMode" Condition="RB_CMDLINE_START" />
+      <Custom Action="RB_StartOff" After="RB_RestoreCmdStart" Condition="START_WITH_WINDOWS&lt;&gt;&quot;1&quot;" />
+
+      <Custom Action="RB_ProxyArg" Before="InstallInitialize" Condition="PROXY_MODE=&quot;proxy&quot;" />
+      <!-- No rollback on upgrades: the version being replaced still uses
+           the trusted certificate and settings. -->
+      <Custom Action="RB_ConfigureRollback" Before="RB_Configure" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="RB_Configure" Before="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RB_Verify" After="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RB_FirstBank" After="RB_Verify" Condition="$(FirstBankCondition)" />
+      <Custom Action="RB_Remove" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <UIRef Id="RapidBridgeUI" />
+  </Package>
+</Wix>
