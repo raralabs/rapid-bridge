@@ -67,6 +67,26 @@ The assertion:
 
 The bridge posts `grant_type=client_credentials`, `client_id`, `account_no`, `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and `client_assertion`.
 
+#### Other grants: `authorization_code` and `refresh_token`
+
+Without `grant_type`, the request is `client_credentials` as above. A program whose user approves access at the bank in the browser sends `grant_type` too:
+
+```json
+{"bank": "abcbank", "client_id": "rara-rapid-excel-treasury", "grant_type": "authorization_code",
+ "code": "<from the redirect>", "redirect_uri": "<as sent to the bank>", "code_verifier": "<PKCE verifier>"}
+```
+
+```json
+{"bank": "abcbank", "client_id": "rara-rapid-excel-treasury", "grant_type": "refresh_token",
+ "refresh_token": "<the refresh token>", "scope": "optional"}
+```
+
+- The program runs the browser part itself. It sends the user to the bank's authorization endpoint with `response_type=code`, its `client_id`, `redirect_uri`, `scope`, `state`, `account_no` and a PKCE `S256` challenge, and it receives the code at its `redirect_uri`. The bank requires PKCE, so `code_verifier` is required here: 43 to 128 characters (RFC 7636).
+- These grants take no `account_no`, because the user picks the account at the bank. The assertion's kid is the application kid `application/<client_id>/sig/<key_version>`. The bank accepts an account kid only for `client_credentials`, and the application kid only for these two grants.
+- The bridge posts the grant's fields, `client_id`, `client_assertion_type` and `client_assertion`. The reply is the bank's, with `refresh_token` when the bank issues one (it does when the `offline` scope is granted). The bridge stores no tokens. When a refresh returns a new refresh token, the program must keep the new one and drop the old one.
+- Key fallback works as above. Trying the older key after `invalid_client` is safe, because the bank authenticates the client before it reads the code or refresh token, so a refused request uses up neither.
+- A field that belongs to another grant gets `400 invalid_request`. An unknown `grant_type` gets `400 unsupported_grant_type`.
+
 Which key signs:
 - Without `key_version`, the newest key signs. If the bank answers `invalid_client` (400 or 401) and there is an older key, the bridge tries the key before it, and keeps skipping the refused key for that bank, client and account for 10 minutes. This covers the time between making new keys and uploading them.
 - With `key_version`, only that key is tried.

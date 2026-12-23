@@ -43,7 +43,7 @@ func (r RapidLinks) Send(logger port.Logger, rapidLinksUrl string, urlPath strin
 
 	req, err := http.NewRequest("POST", rapidLinksUrl+urlPath, bytes.NewBuffer(jsonPayload))
 	if err != nil {
-		logger.Error("Request send to rapid: Error while creating new http request to %v", rapidLinksUrl, zap.String("error", err.Error()))
+		logger.Error("Request send to rapid: Error while creating new http request", zap.String("url", rapidLinksUrl+urlPath), zap.String("error", err.Error()))
 		return response, err
 	}
 
