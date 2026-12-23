@@ -11,15 +11,18 @@ import (
 // TokenHandler serves POST /api/v1/token: an access token from the bank for
 // a program on this PC. See service.TokenService.
 //
-// Request (JSON):
+// Request (JSON), by grant_type (client_credentials when left out):
 //
 //	{"bank": "abcbank", "client_id": "rara-rapid-excel-treasury", "account_no": "0012345", "key_version": "<optional>"}
+//	{"bank": ..., "client_id": ..., "grant_type": "authorization_code", "code": ..., "redirect_uri": ..., "code_verifier": ...}
+//	{"bank": ..., "client_id": ..., "grant_type": "refresh_token", "refresh_token": ..., "scope": "<optional>"}
 //
 // Reply: the bank's status and JSON reply, with "key_version" (the key that
 // signed the request) added to an object reply. When the bridge could not
 // ask the bank, an OAuth-style error:
 //
-//	400 invalid_request   a field is missing or not valid
+//	400 invalid_request         a field is missing, not valid, or not used by the grant
+//	400 unsupported_grant_type  grant_type is none of the three
 //	404 unknown_bank      the bank is not set up in this bridge
 //	404 unknown_client    there are no keys for client_id (or that key_version)
 //	502 bank_unreachable  the bank's token endpoint did not answer
@@ -36,7 +39,7 @@ func (h *TokenHandler) HandleToken(c echo.Context) error {
 	var req service.TokenRequest
 	dec := json.NewDecoder(http.MaxBytesReader(c.Response(), c.Request().Body, 8<<10))
 	if err := dec.Decode(&req); err != nil {
-		return tokenError(c, http.StatusBadRequest, "invalid_request", "the body must be JSON: {\"bank\", \"client_id\", \"account_no\"}")
+		return tokenError(c, http.StatusBadRequest, "invalid_request", "the body must be JSON: {\"bank\", \"client_id\", \"grant_type\", ...}")
 	}
 	reply, terr := h.tokens.Token(c.Request().Context(), req)
 	if terr != nil {
