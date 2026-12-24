@@ -14,8 +14,9 @@ import (
 )
 
 // Download saves the Rapid client's file in dir and returns its path (see
-// Save). Only a supported kind (file) is downloaded; others get
-// ErrUnsupported.
+// Save). Only a supported kind is downloaded; others get ErrUnsupported.
+// An installer has been checked against the directory only: its signature is
+// for the caller to check.
 func Download(ctx context.Context, client *http.Client, rc RapidClient, dir string) (string, error) {
 	if rc.Kind == "" {
 		rc.Kind = KindFile
