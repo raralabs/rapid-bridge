@@ -19,9 +19,6 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
-	"golang.org/x/sys/windows/svc/mgr"
-
-	"rapid-bridge/pkg/handoff"
 )
 
 const serviceName = "RapidBridge"
@@ -45,22 +42,29 @@ func (winSystem) Install() (*install, error) {
 	return inst, nil
 }
 
+// openService opens the bridge's service with only these rights: the window
+// runs without administrator rights, and may look, start and stop.
+func openService(access uint32) (windows.Handle, error) {
+	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseServiceHandle(m)
+	name, _ := windows.UTF16PtrFromString(serviceName)
+	return windows.OpenService(m, name, access)
+}
+
 func (winSystem) ServiceState() string {
-	m, err := mgr.Connect()
+	h, err := openService(windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return "missing"
 	}
-	defer m.Disconnect()
-	s, err := m.OpenService(serviceName)
-	if err != nil {
+	defer windows.CloseServiceHandle(h)
+	var st windows.SERVICE_STATUS
+	if err := windows.QueryServiceStatus(h, &st); err != nil {
 		return "missing"
 	}
-	defer s.Close()
-	st, err := s.Query()
-	if err != nil {
-		return "missing"
-	}
-	switch st.State {
+	switch svc.State(st.CurrentState) {
 	case svc.Running:
 		return "running"
 	case svc.StartPending:
@@ -73,26 +77,21 @@ func (winSystem) ServiceState() string {
 }
 
 func (winSystem) StartService() error {
-	m, err := mgr.Connect()
+	h, err := openService(windows.SERVICE_QUERY_STATUS | windows.SERVICE_START)
 	if err != nil {
 		return err
 	}
-	defer m.Disconnect()
-	s, err := m.OpenService(serviceName)
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-	if err := s.Start(); err != nil {
+	defer windows.CloseServiceHandle(h)
+	if err := windows.StartService(h, 0, nil); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
 		return err
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		st, err := s.Query()
-		if err != nil {
+		var st windows.SERVICE_STATUS
+		if err := windows.QueryServiceStatus(h, &st); err != nil {
 			return err
 		}
-		switch st.State {
+		switch svc.State(st.CurrentState) {
 		case svc.Running:
 			return nil
 		case svc.Stopped:
@@ -200,32 +199,14 @@ func (winSystem) SaveFirstBank(result, message, portal, bank, app string) error 
 	return nil
 }
 
-// SaveHandoff writes the downloads for the installer as the value
-// SetupHandoff of HKLM\SOFTWARE\RapidBridge: only administrators can write
-// it, and the installer's part that runs as the signed-in user can read it.
-func (winSystem) SaveHandoff(value string) error {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\RapidBridge`, registry.SET_VALUE|registry.WOW64_64KEY)
-	if err != nil {
-		return err
-	}
-	defer k.Close()
-	return k.SetStringValue("SetupHandoff", value)
-}
-
-// downloadFolderSDDL: administrators and SYSTEM may do anything; users may
-// read and delete what is there (0x1300a9: read, execute, delete), so the
-// installer, running as the person signed in, can copy the files out and
-// remove them, but no one else can put a file there.
-const downloadFolderSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1300a9;;;BU)"
-
-// MakeDownloadFolder makes a new folder in ProgramData, with a random name
-// no one can have made first, for downloads the installer saves later.
-func (winSystem) MakeDownloadFolder() (string, error) {
+// makeAdminFolder makes a new folder in ProgramData, with a random name no
+// one can have made first.
+func makeAdminFolder(prefix, sddl string) (string, error) {
 	pd, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
 	if err != nil {
 		return "", err
 	}
-	sd, err := windows.SecurityDescriptorFromString(downloadFolderSDDL)
+	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return "", err
 	}
@@ -236,7 +217,7 @@ func (winSystem) MakeDownloadFolder() (string, error) {
 		if _, err := rand.Read(b); err != nil {
 			return "", err
 		}
-		dir := filepath.Join(pd, handoff.FolderPrefix+hex.EncodeToString(b))
+		dir := filepath.Join(pd, prefix+hex.EncodeToString(b))
 		p, err := windows.UTF16PtrFromString(dir)
 		if err != nil {
 			return "", err
@@ -250,11 +231,12 @@ func (winSystem) MakeDownloadFolder() (string, error) {
 			return "", err
 		}
 	}
-	return "", errors.New("no new folder could be made for the downloads")
+	return "", errors.New("no new folder could be made in ProgramData")
 }
 
 // OpenAsUser opens a file through Explorer, so the program that opens it
-// runs with the desktop's normal rights, not Setup's (see ShowInFolder).
+// runs with the desktop's normal rights, not this window's (see
+// ShowInFolder).
 func (winSystem) OpenAsUser(path string) error {
 	exe := filepath.Join(os.Getenv("SystemRoot"), "explorer.exe")
 	cmd := exec.Command(exe)
@@ -266,10 +248,10 @@ func (winSystem) Documents() (string, error) {
 	return windows.KnownFolderPath(windows.FOLDERID_Documents, 0)
 }
 
-// ShowInFolder runs Explorer, not the file itself: Setup runs as an
-// administrator, and a program it opened would too. Explorer hands the
-// window to the desktop's own Explorer, so what the person then opens from
-// it runs with their normal rights.
+// ShowInFolder runs Explorer, not the file itself: this window may have
+// administrator rights, and a program it opened would too. Explorer hands the
+// folder to the desktop's own Explorer, so what the person then opens from it
+// runs with their normal rights.
 func (winSystem) ShowInFolder(path string) error {
 	exe := filepath.Join(os.Getenv("SystemRoot"), "explorer.exe")
 	cmd := exec.Command(exe)
@@ -277,7 +259,7 @@ func (winSystem) ShowInFolder(path string) error {
 	return cmd.Start()
 }
 
-// Per-user settings of this window, such as "Show key versions".
+// userKey holds this person's settings, such as the folder for downloads.
 const userKey = `Software\RapidBridge\Setup`
 
 func (winSystem) UserSetting(name string) string {

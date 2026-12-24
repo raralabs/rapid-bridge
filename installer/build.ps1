@@ -1,9 +1,9 @@
 <#
   Builds, on Windows, out\release\RapidBridge-<version>-x64.exe: the one file
   to ship. It holds the MSI and a copy of Rapid Bridge Setup (launcher\): it
-  starts as the person signed in, asks for administrator rights once, and
-  runs Setup's installer window, which installs the MSI and goes on to the
-  programs, the bank and the keys. The MSI itself,
+  runs Setup's installer window as the person signed in, which asks for
+  administrator rights once, installs the MSI and goes on to the banks, an
+  application and its keys. The MSI itself,
   out\RapidBridge-<version>-x64.msi, is a step on the way; the .exe's
   /extract writes it out for Group Policy.
 
@@ -48,9 +48,8 @@ Write-Host "Built $msi"
 if ($MsiOnly) { return }
 
 # The launcher embeds the MSI and Setup, so it is built after them. Same
-# icon as Setup.
-# Its manifest doesn't ask for administrator rights: it starts as the person
-# signed in and asks for them for its /elevated part only.
+# icon as Setup. Its manifest doesn't ask for administrator rights: it and
+# Setup's window run as the person signed in, and Setup asks for them itself.
 if (-not (Get-Command go -ErrorAction SilentlyContinue)) { throw "Go is needed for the installer .exe (or pass -MsiOnly)" }
 $launcher = Join-Path $PSScriptRoot "launcher"
 $icon = (Resolve-Path (Join-Path $PSScriptRoot "..\setup-app\build\icon.png")).Path

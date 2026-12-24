@@ -16,7 +16,7 @@ import (
 )
 
 // This file has no Windows calls: it turns what the bridge reports into what
-// the window shows. ui_windows.go and system_windows.go do the Windows part.
+// the window shows. system_windows.go and desk_windows.go do the Windows part.
 
 // setupReport is GET /api/v1/setup from the bridge.
 type setupReport struct {
@@ -25,6 +25,11 @@ type setupReport struct {
 		RapidURL    string `json:"rapid_url"`
 		RapidAPIURL string `json:"rapid_api_url"`
 		HasKeys     bool   `json:"has_keys"`
+		PublicKeys  *struct {
+			RSA      string    `json:"rsa_public_key"`
+			Ed25519  string    `json:"ed25519_public_key"`
+			Received time.Time `json:"received"`
+		} `json:"public_keys"`
 	} `json:"banks"`
 	Applications []struct {
 		Slug                  string     `json:"slug"`
@@ -32,6 +37,8 @@ type setupReport struct {
 		RSAKeysValidUntil     *time.Time `json:"rsa_keys_valid_until"`
 		Ed25519KeysValidUntil *time.Time `json:"ed25519_keys_valid_until"`
 		KeyVersions           []string   `json:"key_versions"`
+		// UploadLinks hold the newest public keys, for each bank's portal.
+		UploadLinks map[string]string `json:"upload_links"`
 	} `json:"applications"`
 }
 
@@ -90,9 +97,6 @@ type Keys struct {
 	Until      time.Time
 }
 
-// renewWithin is when the list starts asking for new keys.
-const renewWithin = 30
-
 // defaultKeyDays is how long new keys last unless Advanced says otherwise.
 const defaultKeyDays = 365
 
@@ -126,39 +130,10 @@ func buildStatus(r *setupReport, now time.Time) ([]Bank, []Application) {
 	return banks, apps
 }
 
-// Status levels for the list.
-const (
-	levelOK = iota
-	levelWarn
-	levelBad
-)
-
-// appStatus is the Status column for an application.
-func appStatus(a Application) (string, int) {
-	switch {
-	case a.ValidUntil == "":
-		return "Validity unknown", levelWarn
-	case a.DaysLeft < 0:
-		return "Expired: renew", levelBad
-	case a.DaysLeft == 0:
-		return "Expires today: renew", levelBad
-	case a.DaysLeft <= renewWithin:
-		return fmt.Sprintf("Expires in %s: renew", plural(a.DaysLeft, "day")), levelWarn
-	}
-	return "Valid", levelOK
-}
-
 func daysBetween(now, until time.Time) int {
 	a := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	b := time.Date(until.Year(), until.Month(), until.Day(), 0, 0, 0, 0, time.UTC)
 	return int(b.Sub(a).Hours() / 24)
-}
-
-func plural(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return fmt.Sprintf("%d %ss", n, word)
 }
 
 func portalHost(rapidURL string) string {
@@ -238,7 +213,7 @@ func friendlyFetchError(detail, host string) string {
 	case strings.Contains(d, "no such host"), strings.Contains(d, "i/o timeout"), strings.Contains(d, "connection refused"),
 		strings.Contains(d, "deadline exceeded"), strings.Contains(d, "network is unreachable"), strings.Contains(d, "proxyconnect"),
 		strings.Contains(d, "actively refused"), strings.Contains(d, "did not properly respond"):
-		return fmt.Sprintf("The portal at %s didn't answer. Check the address. If your company uses a proxy, set it in Advanced…", host)
+		return fmt.Sprintf("The portal at %s didn't answer. Check the address. If your company uses a proxy, set it under Connection settings.", host)
 	case strings.Contains(d, "x509"), strings.Contains(d, "certificate"):
 		return fmt.Sprintf("%s's certificate is not trusted on this PC. If your network inspects HTTPS traffic, ask your IT team to allow this address.", host)
 	case strings.Contains(d, "http 404"):
@@ -249,17 +224,6 @@ func friendlyFetchError(detail, host string) string {
 	return fmt.Sprintf("The bank's keys could not be fetched from %s.", host)
 }
 
-func keysText(k Keys) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Rapid keys for application %s at %s\r\n", k.Slug, k.Bank)
-	fmt.Fprintf(&b, "Upload them in %s: open the business, then the application, then Keys, then Upload Keys.\r\n\r\n", k.Portal)
-	fmt.Fprintf(&b, "Key version\r\n%s\r\n\r\n", k.KeyVersion)
-	fmt.Fprintf(&b, "ED25519 public key\r\n%s\r\n\r\n", strings.ReplaceAll(strings.TrimSpace(k.Ed25519), "\n", "\r\n"))
-	fmt.Fprintf(&b, "RSA public key\r\n%s\r\n\r\n", strings.ReplaceAll(strings.TrimSpace(k.RSA), "\n", "\r\n"))
-	fmt.Fprintf(&b, "Valid until\r\n%s\r\n", uploadDate(k))
-	return b.String()
-}
-
 func sortBanks(banks []Bank) {
 	sort.SliceStable(banks, func(i, j int) bool { return strings.ToLower(banks[i].Slug) < strings.ToLower(banks[j].Slug) })
 }
@@ -268,29 +232,7 @@ func sortApps(apps []Application) {
 	sort.SliceStable(apps, func(i, j int) bool { return strings.ToLower(apps[i].Slug) < strings.ToLower(apps[j].Slug) })
 }
 
-// The upload link and the fingerprint come from the bridge's keyupload
-// package, which the CLI uses too, so both show the same.
-
-// forUpload converts Keys for keyupload. When the exact expiry is not known,
-// the date shown in the list stands in for it.
-func forUpload(k Keys) keyupload.Keys {
-	until := k.Until
-	if until.IsZero() {
-		if d, err := time.Parse(time.DateOnly, k.ValidUntil); err == nil {
-			until = d
-		}
-	}
-	return keyupload.Keys{PortalBase: k.PortalBase, Slug: k.Slug, KeyVersion: k.KeyVersion,
-		Ed25519PEM: k.Ed25519, RSAPEM: k.RSA, Until: until}
-}
-
-func fingerprint(k Keys) (string, error) { return keyupload.Fingerprint(forUpload(k)) }
-func uploadLink(k Keys) (string, error)  { return keyupload.Link(forUpload(k)) }
-func uploadDate(k Keys) string           { return keyupload.Day(forUpload(k)) }
-
-// ---- Advanced: port and proxy ----
-
-// proxyFields are the proxy as the Advanced window shows it.
+// proxyFields are the proxy as the connection settings show it.
 type proxyFields struct {
 	Host     string
 	Port     string

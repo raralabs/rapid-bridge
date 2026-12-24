@@ -210,13 +210,14 @@ func configureService(name string, withWindows bool) (found bool, err error) {
 
 // Verify checks that the bridge in home answers over HTTPS with a
 // certificate Windows trusts. The installer starts the service for this
-// check; afterwards Verify stops it again unless it starts with Windows, so
-// it runs only when someone starts it.
-func Verify(home, serviceName string, out io.Writer) error {
+// check; afterwards Verify stops it again, so it runs only when someone
+// starts it, unless it starts with Windows or keepRunning is set: it was
+// running before an upgrade, Change or Repair.
+func Verify(home, serviceName string, keepRunning bool, out io.Writer) error {
 	if err := verify(home, out); err != nil {
 		return err
 	}
-	if StartsWithWindows() {
+	if keepRunning || StartsWithWindows() {
 		return nil
 	}
 	if err := stopService(serviceName, home); err != nil {

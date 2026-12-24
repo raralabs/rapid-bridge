@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Custom action for the MSI's settings page. Builds RapidBridge.CustomActions.CA.dll. -->
+  <!-- The MSI's custom actions. Builds RapidBridge.CustomActions.CA.dll. -->
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>RapidBridge.CustomActions</AssemblyName>
@@ -10,6 +10,9 @@
   <ItemGroup>
     <PackageReference Include="WixToolset.Dtf.CustomAction" Version="5.0.2" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.ServiceProcess" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="CustomAction.config" CopyToOutputDirectory="PreserveNewest" />

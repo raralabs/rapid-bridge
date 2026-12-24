@@ -1,20 +1,22 @@
 <!--
-  Installer screens, as approved in mockups/rapid-bridge-round5.html:
-    install:  Welcome -> Ready -> Progress -> Finished (opens Setup's wizard)
+  The screens for someone who opens the .msi itself. The .exe installs it from
+  Setup's own window, with these off.
+
+    install:  Welcome -> Ready -> Progress -> Finished (opens Rapid Bridge's first steps)
     upgrade:  Welcome -> Ready -> Progress -> Finished
     modify:   Change, repair or remove -> Advanced -> Ready -> Finished
                                        -> Remove -> Finished
-  Started from RapidBridge-<version>-x64.exe the screens already
-  run with administrator rights (Privileged), so Install shows no shield and
-  Windows doesn't ask again; started from the .msi, Windows asks at Install.
-  Advanced… (bottom left of Welcome and Ready) opens the
-  Advanced window over the page: proxy and port. The port is 18443 and the
-  connection direct unless someone changes them there. Whether the service
-  starts with Windows is a box on the Ready page; off unless ticked.
-  Finish on a new install opens Rapid Bridge Setup's wizard: the programs
-  that will use Rapid Bridge, the bank, their keys. These screens show only
-  when someone opens the .msi itself: the .exe installs it from Setup's own
-  window, with them off.
+  Windows asks for administrator rights at Install, unless they already run
+  with them (Privileged).
+
+  Advanced… (bottom left of Welcome and Ready) opens the Advanced window over
+  the page: proxy and port. The port is 18443 and the connection direct unless
+  someone changes them there. Whether the service starts with Windows is a box
+  on the Ready page; off unless ticked.
+
+  Finish on a new install opens Rapid Bridge's first steps: the banks, an
+  application, its keys.
+
   Progress, error and cancel screens are WiX's own (WixUI_Common).
   Dialogs are 370 x 270 dialog units, like WiX's.
 -->
@@ -169,7 +171,7 @@
         <Control Id="StartWithWindows" Type="CheckBox" X="20" Y="150" Width="335" Height="12" Property="START_WITH_WINDOWS" CheckBoxValue="1"
                  Text="&amp;Start Rapid Bridge when Windows starts" />
         <Control Id="StartHint" Type="Text" X="33" Y="164" Width="322" Height="20" NoPrefix="yes"
-                 Text="Otherwise it starts when a program needs it, or from Start &gt; Rapid Bridge Setup." />
+                 Text="Otherwise it starts when a program needs it, or from Start &gt; Rapid Bridge." />
         <Control Id="PortTaken" Type="Text" X="20" Y="190" Width="335" Height="22" Hidden="yes" NoPrefix="yes"
                  ShowCondition="PORT_CHECK=&quot;inuse&quot;" HideCondition="PORT_CHECK&lt;&gt;&quot;inuse&quot;"
                  Text="{\RB_Font_Error}Another program is using port [PORT]. Choose another in Advanced…" />
@@ -221,7 +223,7 @@
         <Control Id="LaunchSetup" Type="CheckBox" X="135" Y="156" Width="220" Height="14" Hidden="yes" Property="LAUNCH_SETUP" CheckBoxValue="1"
                  ShowCondition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" Text="&amp;Set up programs and a bank now" />
         <Control Id="LaunchHint" Type="Text" X="148" Y="172" Width="207" Height="20" Transparent="yes" NoPrefix="yes" Hidden="yes"
-                 ShowCondition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" Text="You can also do it later from Start &gt; Rapid Bridge Setup." />
+                 ShowCondition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" Text="You can also do it later from Start &gt; Rapid Bridge." />
         <!-- Upgrade: the banks are already there. -->
         <Control Id="TitleUpgraded" Type="Text" X="135" Y="20" Width="220" Height="40" Transparent="yes" NoPrefix="yes" Hidden="yes"
                  ShowCondition="NOT Installed AND WIX_UPGRADE_DETECTED" Text="{\WixUI_Font_Bigger}Rapid Bridge is updated" />

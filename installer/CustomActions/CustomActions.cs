@@ -1,11 +1,15 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
+using System.ServiceProcess;
 using System.Text;
+using System.Threading;
 using Microsoft.Win32;
 using WixToolset.Dtf.WindowsInstaller;
 
@@ -246,13 +250,12 @@ namespace RapidBridge.Installer
         // ===== After installing =====
 
         // Finish with "Set up programs and a bank now" ticked: opens Rapid
-        // Bridge Setup's wizard, with the bank filled in when PORTAL or BANK
+        // Bridge's first steps, with the bank picked when PORTAL or BANK
         // were given and APP chosen. Only when someone opens the .msi
         // itself: the .exe installs it from Setup's window.
         //
         // This runs from the installer's screens, as the user who started
-        // them: only when someone opened the .msi itself, so Windows asks
-        // for Setup's administrator rights here.
+        // them. The window asks for administrator rights when it needs them.
         [CustomAction]
         public static ActionResult LaunchSetup(Session session)
         {
@@ -276,7 +279,6 @@ namespace RapidBridge.Installer
             }
             catch (Exception e)
             {
-                // Cancelling the administrator prompt lands here too.
                 session.Log("LaunchSetup: " + e.Message);
             }
             return ActionResult.Success;
@@ -332,6 +334,277 @@ namespace RapidBridge.Installer
                 return ActionResult.Failure;
             }
             return ActionResult.Success;
+        }
+
+        // ===== Upgrade: keep the old version's settings and state =====
+
+        const string ServiceName = "RapidBridge";
+        const string SettingsKey = @"SOFTWARE\RapidBridge";
+        // What "installer configure" writes in the data folder. The banks
+        // and keys are not touched by an upgrade.
+        static readonly string[] SettingsFiles = { ".env", @"certs\bridge.crt", @"certs\bridge.key" };
+
+        static string BackupFolder(string home) { return Path.Combine(home, "upgrade-backup"); }
+
+        // Immediate, before anything stops the service. Sets RB_WAS_RUNNING
+        // and the flag that makes "installer verify" leave it running.
+        [CustomAction]
+        public static ActionResult RecordState(Session session)
+        {
+            bool running = false;
+            try
+            {
+                using (ServiceController s = new ServiceController(ServiceName))
+                {
+                    running = s.Status == ServiceControllerStatus.Running || s.Status == ServiceControllerStatus.StartPending;
+                }
+            }
+            catch (InvalidOperationException) { } // no such service: a new install
+            session["RB_WAS_RUNNING"] = running ? "1" : "";
+            session["RB_VERIFY_FLAGS"] = running ? " --keep-running" : "";
+            session.Log("RecordState: running=" + running);
+            return ActionResult.Success;
+        }
+
+        // Deferred, as SYSTEM. The copy is in the data folder, so only
+        // administrators and the service can read it, like the originals.
+        [CustomAction]
+        public static ActionResult UpgradeBackup(Session session)
+        {
+            string home = session["CustomActionData"].Split('|')[0];
+            string backup = BackupFolder(home);
+            try
+            {
+                if (!Directory.Exists(home))
+                {
+                    session.Log("UpgradeBackup: no data folder");
+                    return ActionResult.Success;
+                }
+                if (Directory.Exists(backup))
+                {
+                    Directory.Delete(backup, true);
+                }
+                Directory.CreateDirectory(backup);
+                foreach (string name in SettingsFiles)
+                {
+                    string from = Path.Combine(home, name);
+                    if (File.Exists(from))
+                    {
+                        string to = Path.Combine(backup, name);
+                        Directory.CreateDirectory(Path.GetDirectoryName(to));
+                        File.Copy(from, to);
+                    }
+                }
+                string output;
+                using (RegistryKey key = LocalMachine().OpenSubKey(SettingsKey))
+                {
+                    if (key != null && Run(session, "reg.exe", @"export HKLM\" + SettingsKey + " " + Quote(Path.Combine(backup, "settings.reg")) + " /y /reg:64", out output) != 0)
+                    {
+                        throw new IOException("the registry settings could not be saved: " + output);
+                    }
+                }
+                using (RegistryKey key = LocalMachine().OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + ServiceName))
+                {
+                    if (key != null)
+                    {
+                        if (Run(session, "sc.exe", "sdshow " + ServiceName, out output) != 0)
+                        {
+                            throw new IOException("the service's permissions could not be read: " + output);
+                        }
+                        File.WriteAllLines(Path.Combine(backup, "service.txt"), new[]
+                        {
+                            Convert.ToString(key.GetValue("Start"), CultureInfo.InvariantCulture),
+                            output.Trim(),
+                        });
+                    }
+                }
+                session.Log("UpgradeBackup: saved");
+                return ActionResult.Success;
+            }
+            catch (Exception e)
+            {
+                session.Log("UpgradeBackup: " + e);
+                return ActionResult.Failure; // nothing has changed yet
+            }
+        }
+
+        // Rollback, as SYSTEM. It runs twice. First, as "settings", right
+        // after a failed "configure", before Windows Installer starts a
+        // service it had stopped: with the new settings, such as a port in
+        // use, that start would be retried for minutes. Last, for
+        // everything, once Windows Installer has put the old files,
+        // registry and service back. Each step is tried even if another
+        // fails.
+        [CustomAction]
+        public static ActionResult UpgradeRestore(Session session)
+        {
+            string[] d = session["CustomActionData"].Split('|');
+            bool settingsOnly = d.Length > 2 && d[2] == "settings";
+            string home = d[0];
+            bool wasRunning = d.Length > 1 && d[1] == "1";
+            string backup = BackupFolder(home);
+            if (!Directory.Exists(backup))
+            {
+                session.Log("UpgradeRestore: nothing was saved");
+                return ActionResult.Success;
+            }
+            bool ok = true;
+            Action<string, Action> step = (what, action) =>
+            {
+                try
+                {
+                    action();
+                    session.Log("UpgradeRestore: " + what);
+                }
+                catch (Exception e)
+                {
+                    ok = false;
+                    session.Log("UpgradeRestore: " + what + " failed: " + e.Message);
+                }
+            };
+            step("certificate", () => RestoreTrust(Path.Combine(home, SettingsFiles[1]), Path.Combine(backup, SettingsFiles[1])));
+            step("settings files", () =>
+            {
+                foreach (string name in SettingsFiles)
+                {
+                    string from = Path.Combine(backup, name);
+                    if (File.Exists(from))
+                    {
+                        File.Copy(from, Path.Combine(home, name), true);
+                    }
+                }
+            });
+            step("registry settings", () =>
+            {
+                string file = Path.Combine(backup, "settings.reg");
+                if (File.Exists(file))
+                {
+                    Need(session, "reg.exe", "import " + Quote(file) + " /reg:64");
+                }
+            });
+            if (settingsOnly)
+            {
+                return ActionResult.Success;
+            }
+            step("service", () =>
+            {
+                string file = Path.Combine(backup, "service.txt");
+                if (!File.Exists(file))
+                {
+                    return;
+                }
+                string[] saved = File.ReadAllLines(file);
+                // Windows Installer puts the service back as its package
+                // describes it: without these.
+                Need(session, "sc.exe", "config " + ServiceName + " start= " + (saved[0] == "2" ? "auto" : "demand"));
+                Need(session, "sc.exe", "failure " + ServiceName + " reset= 86400 actions= restart/10000/restart/10000/restart/10000");
+                Need(session, "sc.exe", "sdset " + ServiceName + " " + saved[1]);
+            });
+            step(wasRunning ? "started again" : "left stopped", () =>
+            {
+                using (ServiceController s = new ServiceController(ServiceName))
+                {
+                    if (wasRunning && s.Status != ServiceControllerStatus.Running)
+                    {
+                        if (s.Status != ServiceControllerStatus.StartPending)
+                        {
+                            s.Start();
+                        }
+                        s.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
+                    }
+                    else if (!wasRunning && s.Status != ServiceControllerStatus.Stopped)
+                    {
+                        s.Stop();
+                        s.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+                    }
+                }
+            });
+            if (ok) // otherwise the copy is the only one left
+            {
+                step("copy deleted", () => Directory.Delete(backup, true));
+            }
+            return ActionResult.Success;
+        }
+
+        [CustomAction]
+        public static ActionResult UpgradeCleanup(Session session)
+        {
+            string backup = BackupFolder(session["CustomActionData"]);
+            for (int i = 0; Directory.Exists(backup) && i < 5; i++)
+            {
+                try
+                {
+                    Directory.Delete(backup, true);
+                }
+                catch (Exception e)
+                {
+                    session.Log("UpgradeCleanup: " + e.Message);
+                    Thread.Sleep(500);
+                }
+            }
+            return ActionResult.Success;
+        }
+
+        // "configure" makes a new certificate when the old one is about to
+        // expire, and removes the old one from the trusted roots.
+        static void RestoreTrust(string currentFile, string savedFile)
+        {
+            if (!File.Exists(savedFile))
+            {
+                return;
+            }
+            X509Certificate2 saved = new X509Certificate2(savedFile);
+            X509Store store = new X509Store(StoreName.Root, StoreLocation.LocalMachine);
+            store.Open(OpenFlags.ReadWrite);
+            try
+            {
+                if (File.Exists(currentFile))
+                {
+                    X509Certificate2 current = new X509Certificate2(currentFile);
+                    if (current.Thumbprint != saved.Thumbprint)
+                    {
+                        store.Remove(current);
+                    }
+                }
+                store.Add(saved);
+            }
+            finally
+            {
+                store.Close();
+            }
+        }
+
+        static RegistryKey LocalMachine()
+        {
+            return RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        }
+
+        static void Need(Session session, string exe, string args)
+        {
+            string output;
+            int code = Run(session, exe, args, out output);
+            if (code != 0)
+            {
+                throw new IOException(exe + " exited with " + code.ToString(CultureInfo.InvariantCulture) + ": " + output.Trim());
+            }
+        }
+
+        // Runs one of Windows' own programs from System32.
+        static int Run(Session session, string exe, string args, out string output)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), args);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            using (Process p = Process.Start(psi))
+            {
+                var stderr = p.StandardError.ReadToEndAsync();
+                output = p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                output += stderr.Result;
+                return p.ExitCode;
+            }
         }
 
         // One command-line argument, as Windows programs (and Go) split them.
