@@ -36,6 +36,17 @@ type SetupBank struct {
 	TokenURL    string `json:"token_url"`
 	// HasKeys is false until the bank's public keys have been fetched.
 	HasKeys bool `json:"has_keys"`
+	// PublicKeys are the bank's public keys on this PC; nil without them.
+	PublicKeys *SetupBankKeys `json:"public_keys,omitempty"`
+}
+
+// SetupBankKeys are a bank's public keys, as PEM. They are public: anyone
+// can get them from the bank's portal.
+type SetupBankKeys struct {
+	RSA     string `json:"rsa_public_key"`
+	Ed25519 string `json:"ed25519_public_key"`
+	// Received is when they were saved here.
+	Received time.Time `json:"received"`
 }
 
 type SetupApplication struct {
@@ -83,6 +94,7 @@ func ReadSetup(dataDir string) (*SetupReport, error) {
 			Slug:        slug,
 			RapidURL:    b.RapidURL,
 			RapidAPIURL: b.RapidAPIURL,
+			PublicKeys:  bankKeys(dir),
 			HasKeys:     fileExists(filepath.Join(dir, constants.RSAPublicKeyFile)) && fileExists(filepath.Join(dir, constants.Ed25519PublicKeyFile)),
 		}
 		if b.RapidURL != "" {
@@ -119,6 +131,25 @@ func ReadSetup(dataDir string) (*SetupReport, error) {
 		report.Applications = append(report.Applications, app)
 	}
 	return report, nil
+}
+
+// bankKeys reads a bank's public keys. A key that is missing or can't be
+// read gives nil, not an error: the rest of the report still helps.
+func bankKeys(dir string) *SetupBankKeys {
+	rsaFile := filepath.Join(dir, constants.RSAPublicKeyFile)
+	rsaPEM, err := os.ReadFile(rsaFile)
+	if err != nil {
+		return nil
+	}
+	edPEM, err := os.ReadFile(filepath.Join(dir, constants.Ed25519PublicKeyFile))
+	if err != nil {
+		return nil
+	}
+	info, err := os.Stat(rsaFile)
+	if err != nil {
+		return nil
+	}
+	return &SetupBankKeys{RSA: string(rsaPEM), Ed25519: string(edPEM), Received: info.ModTime().UTC()}
 }
 
 // addUploadLinks adds the upload link of app's newest keys for each bank.
