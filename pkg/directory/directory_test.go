@@ -89,7 +89,6 @@ func TestBadEntriesRefused(t *testing.T) {
 		"control in instructions": strings.Replace(goodClient, `"name"`, `"instructions": "a\u0007b", "name"`, 1),
 		"path in name":            strings.Replace(goodClient, "Rapid Treasury.xlsm", `..\\evil.xlsm`, 1),
 		"short sha":               strings.Replace(goodClient, `"0000000000`, `"00`, 1),
-		"listed twice":            goodClient + "," + goodClient,
 		"too large":               strings.Replace(goodClient, `"size": 10`, `"size": 999999999999`, 1),
 		"bad id":                  strings.Replace(goodClient, `"rapid-treasury"`, `"Rapid Treasury"`, 1),
 		"no client_id":            strings.Replace(goodClient, `"client_id": "rara-rapid-excel-treasury", `, ``, 1),
@@ -147,8 +146,7 @@ func TestDownload(t *testing.T) {
 	}
 }
 
-// Save is how the installer copies a file Setup downloaded: checked again,
-// never under another folder.
+// Save refuses a file that was changed, and names that lead out of the folder.
 func TestSave(t *testing.T) {
 	data := []byte("workbook bytes")
 	sum := sha256.Sum256(data)
@@ -170,7 +168,7 @@ func TestSave(t *testing.T) {
 	}
 }
 
-// Kinds Setup can't handle are listed, marked unsupported, and never
+// A kind Setup doesn't know is listed, marked unsupported, and never
 // downloaded.
 func TestKinds(t *testing.T) {
 	installer := strings.Replace(strings.Replace(goodClient, `"rapid-treasury"`, `"tally-addon"`, 1),
@@ -182,7 +180,7 @@ func TestKinds(t *testing.T) {
 	if err != nil || len(list) != 2 {
 		t.Fatalf("RapidClients = %+v, %v", list, err)
 	}
-	if list[0].Kind != KindInstaller || list[0].Supported() || list[0].Instructions != "Restart Tally.\nThen open Rapid." {
+	if list[0].Kind != KindInstaller || !list[0].Supported() || list[0].Instructions != "Restart Tally.\nThen open Rapid." {
 		t.Fatalf("installer = %+v", list[0])
 	}
 	if list[1].Kind != "browser-extension" || list[1].Supported() {
@@ -191,11 +189,9 @@ func TestKinds(t *testing.T) {
 	hits := 0
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
 	defer srv.Close()
-	for _, rc := range list {
-		rc.Download.URL = srv.URL + "/f"
-		if _, err := Download(context.Background(), srv.Client(), rc, t.TempDir()); !errors.Is(err, ErrUnsupported) {
-			t.Errorf("%s: Download = %v, want ErrUnsupported", rc.ID, err)
-		}
+	list[1].Download.URL = srv.URL + "/f"
+	if _, err := Download(context.Background(), srv.Client(), list[1], t.TempDir()); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Download = %v, want ErrUnsupported", err)
 	}
 	if hits != 0 {
 		t.Fatalf("%d downloads of an unsupported kind", hits)

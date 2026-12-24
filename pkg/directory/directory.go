@@ -18,9 +18,9 @@
 // A Rapid client's kind says what Setup does with its download:
 //
 //	file       save it in Documents (a workbook, a PDF, a zip)
-//	installer  run it: a signed .msi or .exe that installs the program, such
-//	           as an add-on for other software. Not supported yet: it needs
-//	           Rara Labs' code-signing certificate, checked before it runs.
+//	installer  run it: a .msi or .exe that installs the program, such as an
+//	           add-on for other software. Setup checks that Rara Labs signed
+//	           it before it runs (setup-app/clientinstall.go).
 //
 // No kind means file. A kind this package doesn't know (one added after it
 // was built) is still listed, but Supported is false and Download refuses it,
@@ -40,6 +40,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // MaxFileSize is the largest download a Rapid client may have.
@@ -62,12 +63,39 @@ type RapidClient struct {
 	Instructions string `json:"instructions,omitempty"`
 	Download     File   `json:"download"`
 
+	// Banks are the banks that offer it. nil means the directory doesn't
+	// say, so it may work at any bank; empty means no bank offers it yet.
+	Banks []Offer `json:"banks"`
+	Logo  *Logo   `json:"logo,omitempty"`
+
 	// Shown in Setup's list, all optional and plain text.
 	Publisher    string `json:"publisher,omitempty"`    // who makes it, e.g. Rara Labs; Setup groups by it
 	Description  string `json:"description,omitempty"`  // a few sentences; shown instead of Summary
 	Requirements string `json:"requirements,omitempty"` // e.g. 64-bit Microsoft Excel on Windows
 	InfoURL      string `json:"info_url,omitempty"`     // https:// page about it, opened from "More about it"
 }
+
+// Offer is one bank that offers a Rapid client, from Since up to and not
+// including Until; either may be empty.
+type Offer struct {
+	Code  string `json:"code"`
+	Since string `json:"since,omitempty"` // YYYY-MM-DD
+	Until string `json:"until,omitempty"` // YYYY-MM-DD
+}
+
+// Logo is a square PNG picture.
+type Logo struct {
+	URL    string `json:"url"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// Limits on a logo.
+const (
+	MaxLogoSize   = 64 << 10
+	MinLogoPixels = 128
+	MaxLogoPixels = 512
+)
 
 // Limits on the text fields, in bytes.
 const (
@@ -85,12 +113,12 @@ const (
 // MaxInstructions is the longest instructions text, in bytes.
 const MaxInstructions = 500
 
-// ErrUnsupported is returned by Download for a kind Setup can't handle yet.
+// ErrUnsupported is returned by Download for a kind Setup can't handle.
 var ErrUnsupported = errors.New("this kind of Rapid client can't be set up by this version of Rapid Bridge Setup")
 
-// Supported reports whether Setup can handle the client's kind now. Only
-// file is supported; installer waits for code signing.
-func (rc RapidClient) Supported() bool { return rc.Kind == KindFile }
+// Supported reports whether this version of Setup can handle the client's
+// kind.
+func (rc RapidClient) Supported() bool { return rc.Kind == KindFile || rc.Kind == KindInstaller }
 
 // File is where a Rapid client's download is and what it must be.
 type File struct {
@@ -107,6 +135,7 @@ type Bank struct {
 	Portal      string `json:"portal"`        // the Rapid portal's host, e.g. portal.bankabc.rapidlinks.io
 	RapidURL    string `json:"rapid_url"`     // the portal API, e.g. https://portal.bankabc.rapidlinks.io/api/v1
 	RapidAPIURL string `json:"rapid_api_url"` // the Rapid API, e.g. https://portal.bankabc.rapidlinks.io/connect
+	Logo        *Logo  `json:"logo,omitempty"`
 }
 
 // Client calls the directory at Base, e.g. https://catalog.example.com.
@@ -136,27 +165,39 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &e) && (e.Code == "not_found" || e.Status == http.StatusNotFound)
 }
 
-// RapidClients lists every Rapid client offered.
+// RapidClients lists every Rapid client offered. An entry that fails its
+// check is left out, so one mistake in the directory doesn't hide the rest;
+// a list with nothing valid in it is an error.
 func (c *Client) RapidClients(ctx context.Context) ([]RapidClient, error) {
 	var out struct {
-		RapidClients []RapidClient `json:"rapid_clients"`
+		RapidClients []json.RawMessage `json:"rapid_clients"`
 	}
 	if err := c.get(ctx, "rapid-clients", &out); err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{}
-	for i := range out.RapidClients {
-		rc := &out.RapidClients[i]
-		rc.defaults()
-		if err := rc.Check(); err != nil {
-			return nil, fmt.Errorf("Rapid client %d (%s): %w", i+1, rc.ID, err)
+	list, seen := []RapidClient{}, map[string]bool{}
+	var bad error
+	for i, raw := range out.RapidClients {
+		var rc RapidClient
+		err := json.Unmarshal(raw, &rc)
+		if err == nil {
+			rc.defaults()
+			err = rc.Check()
 		}
-		if seen[rc.ID] {
-			return nil, fmt.Errorf("Rapid client %s is listed twice", rc.ID)
+		if err == nil && seen[rc.ID] {
+			err = errors.New("listed twice")
+		}
+		if err != nil {
+			bad = fmt.Errorf("Rapid client %d (%s): %w", i+1, rc.ID, err)
+			continue
 		}
 		seen[rc.ID] = true
+		list = append(list, rc)
 	}
-	return out.RapidClients, nil
+	if len(list) == 0 && bad != nil {
+		return nil, bad
+	}
+	return list, nil
 }
 
 // RapidClient reads one Rapid client.
@@ -175,25 +216,36 @@ func (c *Client) RapidClient(ctx context.Context, id string) (*RapidClient, erro
 	return &rc, nil
 }
 
-// Banks lists every bank.
+// Banks lists every bank, leaving out bad entries as RapidClients does.
 func (c *Client) Banks(ctx context.Context) ([]Bank, error) {
 	var out struct {
-		Banks []Bank `json:"banks"`
+		Banks []json.RawMessage `json:"banks"`
 	}
 	if err := c.get(ctx, "banks", &out); err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{}
-	for i, b := range out.Banks {
-		if err := b.Check(); err != nil {
-			return nil, fmt.Errorf("bank %d (%s): %w", i+1, b.Code, err)
+	list, seen := []Bank{}, map[string]bool{}
+	var bad error
+	for i, raw := range out.Banks {
+		var b Bank
+		err := json.Unmarshal(raw, &b)
+		if err == nil {
+			err = b.Check()
 		}
-		if seen[b.Code] {
-			return nil, fmt.Errorf("bank %s is listed twice", b.Code)
+		if err == nil && seen[b.Code] {
+			err = errors.New("listed twice")
+		}
+		if err != nil {
+			bad = fmt.Errorf("bank %d (%s): %w", i+1, b.Code, err)
+			continue
 		}
 		seen[b.Code] = true
+		list = append(list, b)
 	}
-	return out.Banks, nil
+	if len(list) == 0 && bad != nil {
+		return nil, bad
+	}
+	return list, nil
 }
 
 // Bank reads one bank.
@@ -342,6 +394,14 @@ func (rc RapidClient) Check() error {
 	if len(rc.Instructions) > MaxInstructions || strings.IndexFunc(rc.Instructions, func(r rune) bool { return r < 0x20 && r != '\n' }) >= 0 {
 		return fmt.Errorf("instructions must be at most %d characters of plain text", MaxInstructions)
 	}
+	for _, o := range rc.Banks {
+		if !codeRE.MatchString(o.Code) || strings.Contains(o.Code, "..") {
+			return fmt.Errorf("banks: %q is not a bank code", o.Code)
+		}
+		if (o.Since != "" && !isDate(o.Since)) || (o.Until != "" && !isDate(o.Until)) {
+			return fmt.Errorf("banks: %s's dates must be YYYY-MM-DD", o.Code)
+		}
+	}
 	exts, known := allowedExt[rc.Kind]
 	if !known {
 		return nil
@@ -380,6 +440,11 @@ func (b Bank) Check() error {
 		return fmt.Errorf("rapid_api_url %w", err)
 	}
 	return nil
+}
+
+func isDate(s string) bool {
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
 }
 
 func checkName(s string) error {
