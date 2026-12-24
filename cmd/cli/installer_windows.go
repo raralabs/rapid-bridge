@@ -23,6 +23,7 @@ var installerPort int
 var installerProxy string
 var installerProxyStdin bool
 var installerStartWithWindows bool
+var installerKeepRunning bool
 
 var installerCmd = &cobra.Command{
 	Use:    "installer",
@@ -87,9 +88,9 @@ var installerStartupCmd = &cobra.Command{
 var installerVerifyCmd = &cobra.Command{
 	Use:   "verify",
 	Short: "Check that the bridge answers over HTTPS with a certificate Windows trusts",
-	Long:  "Afterwards the service is stopped unless it starts with Windows.",
+	Long:  "Afterwards the service is stopped unless it starts with Windows or --keep-running is given.",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return installer.Verify(homeDir, server.ServiceName, cmd.OutOrStdout())
+		return installer.Verify(homeDir, server.ServiceName, installerKeepRunning, cmd.OutOrStdout())
 	},
 }
 
@@ -108,6 +109,7 @@ func init() {
 	installerConfigureCmd.Flags().BoolVar(&installerProxyStdin, "proxy-stdin", false, "Read the proxy from the first line of stdin instead of --proxy, so its password is not on the command line")
 	installerConfigureCmd.Flags().BoolVar(&installerStartWithWindows, "start-with-windows", false, "Start the service with Windows; without the flag the current choice is kept")
 	installerStartupCmd.Flags().BoolVar(&installerStartWithWindows, "start-with-windows", false, "Start the service with Windows")
+	installerVerifyCmd.Flags().BoolVar(&installerKeepRunning, "keep-running", false, "Leave the service running: it was running before the install")
 	installerCmd.AddCommand(installerConfigureCmd, installerStartupCmd, installerVerifyCmd, installerRemoveCmd)
 	RootCmd.AddCommand(installerCmd)
 }

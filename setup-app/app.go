@@ -1,9 +1,7 @@
 package main
 
 import (
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -13,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"rapid-bridge/pkg/handoff"
 )
 
 // install is what the installer published in HKLM\SOFTWARE\RapidBridge.
@@ -34,30 +30,24 @@ type install struct {
 type system interface {
 	Install() (*install, error)
 	ServiceState() string
-	StartService() error
 	// RunBridge runs rapid-bridge.exe with --home and returns its stdout.
 	RunBridge(home string, args ...string) ([]byte, error)
 	// RunBridgeInput is RunBridge with input on stdin.
 	RunBridgeInput(home, input string, args ...string) ([]byte, error)
-	Open(target string) error
 	// SaveFirstBank records the installer's first-bank result where the
 	// installer's last page reads it.
 	SaveFirstBank(result, message, portal, bank, app string) error
-	UserSetting(name string) string
-	SetUserSetting(name, value string) error
-	// Documents is the signed-in user's Documents folder.
-	Documents() (string, error)
-	// ShowInFolder opens Explorer on the folder holding path, with the
-	// file selected.
-	ShowInFolder(path string) error
-	// SaveHandoff records, for the installer, the downloads to save once
-	// Setup closes (see App.Handoff).
-	SaveHandoff(value string) error
-	// MakeDownloadFolder makes a new folder for those downloads, which
-	// only administrators can write to.
-	MakeDownloadFolder() (string, error)
-	// OpenAsUser opens a file with the desktop's normal rights.
-	OpenAsUser(path string) error
+	// InstallMSI installs the MSI, if it has the SHA-256 given.
+	InstallMSI(r msiRequest, progress progressFunc) (msiResult, error)
+	// UninstallMSI removes Rapid Bridge and leaves its folder.
+	UninstallMSI(progress progressFunc) (msiResult, error)
+	// RunClientInstaller runs a Rapid client's installer, if it has the
+	// SHA-256 and the signature it must have, and returns its exit code.
+	RunClientInstaller(r clientInstaller) (uint32, error)
+	// DeleteHome deletes the bridge's folder: banks, keys and logs.
+	DeleteHome(home string) error
+	// DeleteSelfLater has Windows delete this program's temporary copy.
+	DeleteSelfLater()
 }
 
 // App holds what the window does, without any window code.
@@ -65,6 +55,8 @@ type App struct {
 	sys     system
 	version string
 	now     func() time.Time
+	// setupLog is Windows Installer's log of the last install or uninstall.
+	setupLog string
 }
 
 func NewApp(sys system, version string) *App {
@@ -145,7 +137,8 @@ func (st *Status) ready() error {
 var errAlreadyAdded = errors.New("already added")
 
 // AddBank registers a bank and fetches its public keys. apiURL and
-// connectURL are empty unless Advanced on the Add bank page was used.
+// connectURL come from the directory; without them, they are worked out from
+// portal.
 func (a *App) AddBank(portal, code, apiURL, connectURL string) (*Bank, error) {
 	code = strings.TrimSpace(code)
 	if !validSlug(code) {
@@ -211,27 +204,6 @@ func (a *App) RenewKeys(slug string, days int) (*Keys, error) {
 	return a.makeKeys(st.Bridge.Home, slug, days, true)
 }
 
-// KeysFor makes keys for a program from the directory, whose client ID is
-// its application slug, or returns the ones it already has: the wizard may
-// be run again, or gone back through.
-func (a *App) KeysFor(clientID string) (*Keys, error) {
-	k, err := a.AddApplication(clientID, defaultKeyDays)
-	if errors.Is(err, errAppExists) {
-		return a.ShowKeys(clientID)
-	}
-	return k, err
-}
-
-// Handoff records the downloads for the installer, which saves them into
-// the Documents folder of the person signed in (see package handoff).
-func (a *App) Handoff(h *handoff.Handoff) error {
-	v, err := h.Encode()
-	if err != nil {
-		return err
-	}
-	return a.sys.SaveHandoff(v)
-}
-
 func (a *App) makeKeys(home string, slug string, days int, renew bool) (*Keys, error) {
 	if days < 1 || days > 365 {
 		return nil, errors.New("Keys can be valid for 1 to 365 days.")
@@ -264,90 +236,6 @@ func (a *App) makeKeys(home string, slug string, days int, renew bool) (*Keys, e
 		ValidUntil: until.In(a.now().Location()).Format(time.DateOnly), Until: until,
 	}
 	return k, nil
-}
-
-// setBank chooses the bank the keys are uploaded to; nil for none.
-func (k *Keys) setBank(b *Bank) {
-	if b == nil {
-		k.Bank, k.Portal, k.PortalBase = "", "", ""
-		return
-	}
-	k.Bank, k.Portal, k.PortalBase = b.Slug, b.Portal, b.PortalBase
-}
-
-// ShowKeys returns the newest public keys of an application again.
-func (a *App) ShowKeys(slug string) (*Keys, error) {
-	st := a.Status()
-	if err := st.ready(); err != nil {
-		return nil, err
-	}
-	found := st.app(slug)
-	if found == nil || !validSlug(slug) || !validSlug(found.KeyVersion) {
-		return nil, errors.New("This application has no keys on this PC.")
-	}
-	dir := filepath.Join(st.Bridge.Home, "_rapid_bridge_data", "application", slug, found.KeyVersion)
-	ed, err := os.ReadFile(filepath.Join(dir, "ed25519_public_key.pem"))
-	if err != nil {
-		return nil, fmt.Errorf("The public keys could not be read: %w", err)
-	}
-	rsa, err := os.ReadFile(filepath.Join(dir, "rsa_public_key.pem"))
-	if err != nil {
-		return nil, fmt.Errorf("The public keys could not be read: %w", err)
-	}
-	k := &Keys{
-		Slug: slug, KeyVersion: found.KeyVersion,
-		Ed25519: strings.TrimSpace(string(ed)), RSA: strings.TrimSpace(string(rsa)),
-		ValidUntil: found.ValidUntil, Until: found.Until,
-	}
-	return k, nil
-}
-
-func keysFileName(k Keys) string {
-	s := k.Slug
-	if len(s) > 8 {
-		s = s[:8]
-	}
-	return strings.Join(strings.Fields(fmt.Sprintf("Rapid keys %s %s", k.Bank, s)), " ") + ".txt"
-}
-
-func (a *App) StartService() error {
-	if err := a.sys.StartService(); err != nil {
-		return fmt.Errorf("The service did not start: %v", err)
-	}
-	return nil
-}
-
-func (a *App) OpenLog() error {
-	inst, err := a.sys.Install()
-	if err != nil {
-		return err
-	}
-	return a.sys.Open(filepath.Join(inst.Home, "logs", "bridge.log"))
-}
-
-func (a *App) OpenDataFolder() error {
-	inst, err := a.sys.Install()
-	if err != nil {
-		return err
-	}
-	return a.sys.Open(inst.Home)
-}
-
-// CertificateExpiry is the expiry date of the bridge's HTTPS certificate.
-func (a *App) CertificateExpiry(home string) string {
-	b, err := os.ReadFile(filepath.Join(home, "certs", "bridge.crt"))
-	if err != nil {
-		return "not found"
-	}
-	block, _ := pem.Decode(b)
-	if block == nil {
-		return "unreadable"
-	}
-	c, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		return "unreadable"
-	}
-	return c.NotAfter.In(a.now().Location()).Format(time.DateOnly)
 }
 
 // Configure changes the port and proxy, as the installer's Advanced window

@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"rapid-bridge/pkg/handoff"
 )
 
 const usage = `Usage:
@@ -16,7 +14,7 @@ const usage = `Usage:
 
 NAME is one of PORT, PROXY_URL, START_WITH_WINDOWS, PORTAL, BANK, APP.
 PORTAL, BANK and APP together add the first bank and application on a
-silent install; in the window, they fill in its bank and program pages.`
+silent install; in the window, they fill in its bank and application pages.`
 
 // properties are the MSI properties the installer accepts (Package.wxs).
 var properties = []string{"PORT", "PROXY_URL", "START_WITH_WINDOWS", "PORTAL", "BANK", "APP"}
@@ -31,11 +29,6 @@ type plan struct {
 	quiet   bool
 	log     string
 	props   [][2]string // in the order given
-	// elevated is the nonce given with /elevated: this is the part of the
-	// installer that runs with administrator rights, started by the part
-	// that runs as the signed-in user (main_windows.go). documents is that
-	// person's Documents folder.
-	elevated, documents string
 }
 
 // parseArgs reads the installer's arguments. Switches start with / or -
@@ -57,18 +50,6 @@ func parseArgs(args []string) (plan, error) {
 				p.help = true
 			case "quiet", "q", "qn", "silent", "s":
 				p.quiet = true
-			case "elevated":
-				if i+1 >= len(args) || !handoff.NonceRE.MatchString(args[i+1]) {
-					return bad("%s needs a nonce", a)
-				}
-				i++
-				p.elevated = args[i]
-			case "documents":
-				if i+1 >= len(args) || args[i+1] == "" {
-					return bad("%s needs a folder", a)
-				}
-				i++
-				p.documents = args[i]
 			case "log", "l", "extract", "x":
 				if i+1 >= len(args) || args[i+1] == "" {
 					return bad("%s needs a file or folder after it", a)
@@ -98,11 +79,8 @@ func parseArgs(args []string) (plan, error) {
 		}
 		p.props = append(p.props, [2]string{k, v})
 	}
-	if p.extract != "" && (p.quiet || p.log != "" || len(p.props) > 0 || p.elevated != "") {
+	if p.extract != "" && (p.quiet || p.log != "" || len(p.props) > 0) {
 		return bad("/extract only writes the .msi; use it on its own")
-	}
-	if (p.elevated == "") != (p.documents == "") {
-		return bad("/elevated and /documents go together")
 	}
 	return p, nil
 }
@@ -147,10 +125,9 @@ func (p plan) prop(name string) string {
 }
 
 // setupArgs are Rapid Bridge Setup's arguments for the installer's window:
-// the MSI, the settings from the command line and, when the first part of
-// the installer saves the programs, its nonce and Documents folder.
-func setupArgs(p plan, msi, nonce, docs string) []string {
-	args := []string{"--install", msi}
+// the MSI with its SHA-256, and the settings from the command line.
+func setupArgs(p plan, msi, sum string) []string {
+	args := []string{"--install", msi, "--sha256", sum}
 	for _, kv := range p.props {
 		switch kv[0] {
 		case "PORT", "PROXY_URL", "START_WITH_WINDOWS":
@@ -164,9 +141,6 @@ func setupArgs(p plan, msi, nonce, docs string) []string {
 		if v := strings.TrimSpace(p.prop(kv[1])); v != "" {
 			args = append(args, kv[0], v)
 		}
-	}
-	if nonce != "" {
-		args = append(args, "--handoff", nonce, "--documents", docs)
 	}
 	return args
 }

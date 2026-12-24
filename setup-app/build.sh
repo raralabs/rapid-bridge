@@ -10,11 +10,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 version="${1:?usage: build.sh <version>}"
 
-# Icon, version info and a manifest that asks for administrator rights
-# (the keys are in an administrators-only folder).
+# Icon, version info and manifest. It doesn't ask for administrator rights:
+# the window starts a helper for what needs them (ops.go).
 go run github.com/tc-hib/go-winres@v0.3.3 simply \
-  --icon build/icon.png --manifest gui --admin --arch amd64 \
-  --product-name "Rapid Bridge" --file-description "Rapid Bridge Setup" \
+  --icon build/icon.png --manifest gui --arch amd64 \
+  --product-name "Rapid Bridge" --file-description "Rapid Bridge" \
   --product-version "$version" --file-version "$version" \
   --original-filename RapidBridgeSetup.exe --copyright "Rara Labs" \
   --out rsrc

@@ -4,20 +4,20 @@
 
   Build with build.ps1. What ships is RapidBridge-<version>-x64.exe
   (launcher/), which holds this MSI and a copy of Rapid Bridge Setup.
-  Setup's window installs the MSI with these screens off and shows its
-  own; the .exe's /quiet maps to the silent install below and /extract
-  writes the MSI out for Group Policy. The screens in UI.wxs are for
-  someone who opens the .msi itself.
+  Rapid Bridge's window installs and uninstalls the MSI with these screens
+  off and shows its own. The .exe's /quiet is the silent install below, and
+  /extract writes the MSI out for Group Policy. The screens in UI.wxs are
+  for someone who opens the .msi itself.
 
   Silent install, optionally adding the first bank and application (keys
   valid for one year). With the installer's screens these are ignored: its
-  Finished page opens Rapid Bridge Setup's wizard instead.
+  Finished page opens Rapid Bridge's first steps instead.
     msiexec /i RapidBridge.msi /qn PORT=18443 PROXY_URL=http://proxy:8080
         PORTAL=portal.bankabc.rapidlinks.io BANK=abcbank APP=treasury-abc
 
   The service starts only when a program or a person starts it, unless
-  START_WITH_WINDOWS=1 (the box on the installer's Ready page, or Rapid
-  Bridge Setup's Advanced window). START_WITH_WINDOWS=0 turns it off again on an upgrade.
+  START_WITH_WINDOWS=1 (the box on the installer's first page, or Rapid
+  Bridge's Settings). START_WITH_WINDOWS=0 turns it off again on an upgrade.
 
   The installer itself never sees the access key or the bridge's keys: the
   bridge creates them ("rapid-bridge installer configure"), so they can't end
@@ -34,11 +34,22 @@
            Scope="perMachine"
            Compressed="yes">
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Rapid Bridge is already installed." />
+    <!-- The old version is removed inside the transaction (after
+         InstallExecute below), so when an upgrade fails, Windows Installer
+         puts it back. WiX's default removes it before the transaction
+         starts, and a failed upgrade then leaves no Rapid Bridge at all.
+         Another build of the same version replaces it too, rather than
+         being installed next to it. -->
+    <MajorUpgrade Schedule="afterInstallExecute" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Rapid Bridge is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Launch Condition="VersionNT64" Message="Rapid Bridge needs 64-bit Windows." />
 
-    <Property Id="ARPNOREPAIR" Value="1" />
+    <!-- Installed apps shows the entry below (InstalledApps) instead of
+         Windows Installer's own, so that Uninstall there opens Rapid Bridge,
+         which asks about the banks and keys. Windows Installer's entry is
+         still in the registry, marked SystemComponent. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
     <!-- The Rapid icon in Installed apps, taken from Setup's .exe. -->
     <Icon Id="RapidBridgeSetup.exe" SourceFile="$(SetupExe)" />
     <Property Id="ARPPRODUCTICON" Value="RapidBridgeSetup.exe" />
@@ -124,20 +135,40 @@
         </ServiceInstall>
         <ServiceControl Id="BridgeService" Name="RapidBridge" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
       </Component>
-      <!-- Rapid Bridge Setup: adds banks and applications, makes keys. It
-           asks for administrator rights when it opens. -->
+      <!-- The Rapid Bridge window. It asks for administrator rights when
+           something is changed. -->
       <Component Id="SetupApp" Directory="INSTALLFOLDER" Bitness="always64">
         <File Id="SetupExe" Name="RapidBridgeSetup.exe" Source="$(SetupExe)" KeyPath="yes">
-          <Shortcut Id="SetupShortcut" Directory="ProgramMenuFolder" Name="Rapid Bridge Setup"
+          <Shortcut Id="SetupShortcut" Directory="ProgramMenuFolder" Name="Rapid Bridge"
                     Description="Add banks and applications to Rapid Bridge and make their keys"
                     WorkingDirectory="INSTALLFOLDER" Advertise="no" />
         </File>
+      </Component>
+      <!-- The icon near the clock, for everyone who signs in. Each person
+           can hide theirs in Rapid Bridge's Settings. -->
+      <Component Id="IconAtSignIn" Directory="INSTALLFOLDER" Bitness="always64">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="RapidBridge"
+                       Type="string" Value="&quot;[INSTALLFOLDER]RapidBridgeSetup.exe&quot; --tray" KeyPath="yes" />
+      </Component>
+      <Component Id="InstalledApps" Directory="INSTALLFOLDER" Bitness="always64">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RapidBridge">
+          <RegistryValue Name="DisplayName" Type="string" Value="Rapid Bridge" KeyPath="yes" />
+          <RegistryValue Name="DisplayVersion" Type="string" Value="[ProductVersion]" />
+          <RegistryValue Name="Publisher" Type="string" Value="[Manufacturer]" />
+          <RegistryValue Name="DisplayIcon" Type="string" Value="[INSTALLFOLDER]RapidBridgeSetup.exe" />
+          <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
+          <RegistryValue Name="UninstallString" Type="string" Value="&quot;[INSTALLFOLDER]RapidBridgeSetup.exe&quot; --uninstall" />
+          <!-- Without screens the banks and keys are kept. -->
+          <RegistryValue Name="QuietUninstallString" Type="string" Value="msiexec.exe /x [ProductCode] /qn" />
+          <RegistryValue Name="ModifyPath" Type="string" Value="&quot;[INSTALLFOLDER]RapidBridgeSetup.exe&quot; --settings" />
+          <RegistryValue Name="NoRepair" Type="integer" Value="1" />
+        </RegistryKey>
       </Component>
     </Feature>
     <StandardDirectory Id="ProgramMenuFolder" />
 
     <!-- "Set up programs and a bank now" on the Finished page, which opens
-         Rapid Bridge Setup's wizard (RB_LaunchSetup in UI.wxs). -->
+         Rapid Bridge's first steps (RB_LaunchSetup in UI.wxs). -->
     <Property Id="LAUNCH_SETUP" Value="1" />
 
     <!-- ===== Steps run by rapid-bridge.exe as SYSTEM ===== -->
@@ -162,12 +193,42 @@
     <CustomAction Id="RB_ConfigureRollback" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="rollback" Impersonate="no" Return="ignore" />
 
+    <!-- Upgrade, Change and Repair (CustomActions.cs). RecordState notes
+         whether the service is running, before anything stops it.
+         UpgradeBackup copies the settings into ProgramData\RapidBridge\
+         upgrade-backup before the old version is removed. If a later step
+         fails, UpgradeRestore puts them back once Windows Installer has put
+         the old version back, with the service's permissions and start
+         type, and starts it if it was running. UpgradeCleanup deletes the
+         copy after a success. -->
+    <CustomAction Id="RB_RecordState" BinaryRef="RB_CustomActions" DllEntry="RecordState"
+                  Execute="immediate" Return="ignore" />
+    <SetProperty Id="RB_UpgradeBackup" Before="RB_UpgradeBackup" Sequence="execute"
+                 Value="[CommonAppDataFolder]RapidBridge|[RB_WAS_RUNNING]" />
+    <CustomAction Id="RB_UpgradeBackup" BinaryRef="RB_CustomActions" DllEntry="UpgradeBackup"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <SetProperty Id="RB_UpgradeRestore" Before="RB_UpgradeRestore" Sequence="execute"
+                 Value="[CommonAppDataFolder]RapidBridge|[RB_WAS_RUNNING]" />
+    <CustomAction Id="RB_UpgradeRestore" BinaryRef="RB_CustomActions" DllEntry="UpgradeRestore"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <!-- The settings alone, earlier in the rollback: before Windows
+         Installer starts the service it had stopped. -->
+    <SetProperty Id="RB_SettingsRestore" Before="RB_SettingsRestore" Sequence="execute"
+                 Value="[CommonAppDataFolder]RapidBridge|[RB_WAS_RUNNING]|settings" />
+    <CustomAction Id="RB_SettingsRestore" BinaryRef="RB_CustomActions" DllEntry="UpgradeRestore"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <SetProperty Id="RB_UpgradeCleanup" Before="RB_UpgradeCleanup" Sequence="execute"
+                 Value="[CommonAppDataFolder]RapidBridge" />
+    <CustomAction Id="RB_UpgradeCleanup" BinaryRef="RB_CustomActions" DllEntry="UpgradeCleanup"
+                  Execute="commit" Impersonate="no" Return="ignore" />
+
     <!-- verify: the service answers over HTTPS with a certificate Windows
          trusts. A failure undoes the install. ServiceControl starts the
          service for this check; verify then stops it again unless
-         START_WITH_WINDOWS is on, so programs or the user start it. -->
+         START_WITH_WINDOWS is on or it was running before
+         (RB_VERIFY_FLAGS), so programs or the user start it. -->
     <SetProperty Id="RB_Verify" Before="RB_Verify" Sequence="execute"
-                 Value="&quot;[INSTALLFOLDER]rapid-bridge.exe&quot; --home &quot;[CommonAppDataFolder]RapidBridge&quot; installer verify" />
+                 Value="&quot;[INSTALLFOLDER]rapid-bridge.exe&quot; --home &quot;[CommonAppDataFolder]RapidBridge&quot; installer verify[RB_VERIFY_FLAGS]" />
     <CustomAction Id="RB_Verify" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="no" Return="check" />
 
@@ -177,6 +238,21 @@
                  Value="&quot;[INSTALLFOLDER]rapid-bridge.exe&quot; --home &quot;[CommonAppDataFolder]RapidBridge&quot; installer remove" />
     <CustomAction Id="RB_Remove" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="no" Return="ignore" />
+
+    <!-- The icon near the clock runs from the installed RapidBridgeSetup.exe,
+         one for each person signed in, and has no window Windows Installer
+         could close. CloseIcons runs before InstallValidate looks for files
+         in use, with the rights of whoever installs: an administrator's
+         closes everyone's. ShowIcons runs as SYSTEM, which may start
+         programs for the people signed in; IconsBack does the same after a
+         rollback. A version without the icon ends at once with an error,
+         which is ignored. -->
+    <CustomAction Id="RB_CloseIcons" Directory="INSTALLFOLDER" Execute="immediate" Return="ignore"
+                  ExeCommand="&quot;[INSTALLFOLDER]RapidBridgeSetup.exe&quot; --close-icons" />
+    <CustomAction Id="RB_ShowIcons" Directory="INSTALLFOLDER" Execute="commit" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[INSTALLFOLDER]RapidBridgeSetup.exe&quot; --show-icons" />
+    <CustomAction Id="RB_IconsBack" Directory="INSTALLFOLDER" Execute="rollback" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[INSTALLFOLDER]RapidBridgeSetup.exe&quot; --show-icons" />
 
     <!-- first bank, silent installs only: Rapid Bridge Setup adds the bank
          and the application with one-year keys, and writes the result to
@@ -202,13 +278,25 @@
       <Custom Action="RB_RestoreCmdStart" After="RB_DefaultProxyMode" Condition="RB_CMDLINE_START" />
       <Custom Action="RB_StartOff" After="RB_RestoreCmdStart" Condition="START_WITH_WINDOWS&lt;&gt;&quot;1&quot;" />
 
+      <Custom Action="RB_CloseIcons" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
       <Custom Action="RB_ProxyArg" Before="InstallInitialize" Condition="PROXY_MODE=&quot;proxy&quot;" />
-      <!-- No rollback on upgrades: the version being replaced still uses
-           the trusted certificate and settings. -->
+      <Custom Action="RB_RecordState" After="CostFinalize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <!-- InstallExecute runs the steps so far, so the backup is made
+           before RemoveExistingProducts, which comes right after it. A
+           rollback undoes them in reverse: UpgradeRestore runs last. -->
+      <Custom Action="RB_IconsBack" After="InstallInitialize" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="RB_UpgradeRestore" After="RB_IconsBack" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RB_UpgradeBackup" After="RB_UpgradeRestore" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="RB_UpgradeCleanup" After="RB_UpgradeBackup" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT REMOVE~=&quot;ALL&quot;" />
+      <InstallExecute After="RB_UpgradeCleanup" />
+      <!-- New installs only: on an upgrade, "remove" would take away the
+           trusted certificate and settings the old version still uses. -->
       <Custom Action="RB_ConfigureRollback" Before="RB_Configure" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="RB_SettingsRestore" Before="RB_Configure" Condition="(Installed OR WIX_UPGRADE_DETECTED) AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RB_Configure" Before="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RB_Verify" After="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RB_FirstBank" After="RB_Verify" Condition="$(FirstBankCondition)" />
+      <Custom Action="RB_ShowIcons" Before="InstallFinalize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RB_Remove" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 

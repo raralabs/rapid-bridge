@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -66,15 +65,16 @@ func TestCompareVersions(t *testing.T) {
 
 func TestInstallArgs(t *testing.T) {
 	o, err := parseArgs([]string{"--install", `C:\t\r.msi`, "--prop", "PORT=18500", "--prop", "proxy_url=http://p:8080",
-		"--handoff", strings.Repeat("aB3", 8), "--documents", `C:\Users\a\Documents`, "--app", "rara-rapid-excel-treasury"})
+		"--sha256", "ab", "--app", "rara-rapid-excel-treasury"})
 	if err != nil || o.install == "" || o.props["PORT"] != "18500" || o.props["PROXY_URL"] != "http://p:8080" || o.app != "rara-rapid-excel-treasury" {
 		t.Fatalf("parseArgs = %+v, %v", o, err)
 	}
 	for _, bad := range [][]string{
-		{"--prop", "PORT=1"},                                          // no --install
-		{"--install", "r.msi", "--prop", "PORTAL=x"},                  // not a setting the window shows
-		{"--install", "r.msi", "--handoff", strings.Repeat("aB3", 8)}, // no --documents
-		{"--handoff", strings.Repeat("aB3", 8), "--documents", "d"},   // no --install or --wizard
+		{"--prop", "PORT=1"},                         // no --install
+		{"--install", "r.msi", "--prop", "PORTAL=x"}, // not a setting the window shows
+		{"--sha256", "ab"},
+		{"--choice", "all"}, // no --uninstall
+		{"--uninstall", "--choice", "some"},
 	} {
 		if _, err := parseArgs(bad); err == nil {
 			t.Errorf("%q accepted", bad)

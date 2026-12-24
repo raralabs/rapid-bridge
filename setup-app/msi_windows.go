@@ -7,12 +7,13 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// The installer's window installs the MSI through msi.dll, with Windows
+// The helper installs and uninstalls the MSI through msi.dll, with Windows
 // Installer's own screens off, and shows its progress (msiprogress.go).
 
 // upgradeCode is Package.wxs's UpgradeCode: every version of Rapid Bridge
@@ -27,6 +28,11 @@ var (
 	msiEnableLogW        = msiDLL.NewProc("MsiEnableLogW")
 	msiEnumRelatedProdsW = msiDLL.NewProc("MsiEnumRelatedProductsW")
 	msiGetProductInfoW   = msiDLL.NewProc("MsiGetProductInfoW")
+	msiQueryProductState = msiDLL.NewProc("MsiQueryProductStateW")
+	msiOpenPackageExW    = msiDLL.NewProc("MsiOpenPackageExW")
+	msiGetPropertyW      = msiDLL.NewProc("MsiGetPropertyW")
+	msiConfigureExW      = msiDLL.NewProc("MsiConfigureProductExW")
+	msiCloseHandle       = msiDLL.NewProc("MsiCloseHandle")
 )
 
 const (
@@ -52,18 +58,55 @@ const (
 // installedVersion is the version of Rapid Bridge installed on this PC, or
 // "" when there is none.
 func installedVersion() string {
-	code, _ := windows.UTF16PtrFromString(upgradeCode)
 	best := ""
+	for _, p := range installedProducts() {
+		code, _ := windows.UTF16PtrFromString(p)
+		if v := productVersion(code); best == "" || compareVersions(v, best) > 0 {
+			best = v
+		}
+	}
+	return best
+}
+
+// installedProducts are the product codes of Rapid Bridge on this PC:
+// normally one.
+func installedProducts() []string {
+	code, _ := windows.UTF16PtrFromString(upgradeCode)
+	var out []string
 	for i := 0; ; i++ {
 		buf := make([]uint16, 39)
 		r, _, _ := msiEnumRelatedProdsW.Call(uintptr(unsafe.Pointer(code)), 0, uintptr(i), uintptr(unsafe.Pointer(&buf[0])))
 		if r != 0 {
-			return best
+			return out
 		}
-		if v := productVersion(&buf[0]); best == "" || compareVersions(v, best) > 0 {
-			best = v
-		}
+		out = append(out, windows.UTF16ToString(buf))
 	}
+}
+
+// packageInstalled is whether the MSI at path is itself installed, not only
+// another build of the same version.
+func packageInstalled(path string) bool {
+	const ignoreMachineState, installStateDefault = 1, 5
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return false
+	}
+	runtime.LockOSThread() // an MSI handle belongs to its thread
+	defer runtime.UnlockOSThread()
+	msiSetInternalUI.Call(installUILevelNone, 0)
+	var h uint32
+	if r, _, _ := msiOpenPackageExW.Call(uintptr(unsafe.Pointer(p)), ignoreMachineState, uintptr(unsafe.Pointer(&h))); r != 0 {
+		return false
+	}
+	defer msiCloseHandle.Call(uintptr(h))
+	name, _ := windows.UTF16PtrFromString("ProductCode")
+	code := make([]uint16, 39)
+	n := uint32(len(code))
+	if r, _, _ := msiGetPropertyW.Call(uintptr(h), uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&code[0])), uintptr(unsafe.Pointer(&n))); r != 0 {
+		return false
+	}
+	state, _, _ := msiQueryProductState.Call(uintptr(unsafe.Pointer(&code[0])))
+	return int32(state) == installStateDefault
 }
 
 func productVersion(product *uint16) string {
@@ -80,7 +123,11 @@ func productVersion(product *uint16) string {
 // the state after each change worth showing; Cancel asks Windows Installer
 // to stop and roll back.
 type msiRun struct {
-	update    func(percent int, action string)
+	update func(percent int, action string)
+	// poll is like update but called at least a few times a second while
+	// Windows Installer says anything, so that false, for Cancel, is heard.
+	poll      progressFunc
+	polled    time.Time
 	cancelled atomic.Bool
 
 	mu        sync.Mutex
@@ -128,10 +175,17 @@ func handler(_ uintptr, msgType uintptr, msg *uint16) uintptr {
 	case msiRMFilesInUse:
 		return idOK // let Restart Manager close them
 	}
+	changed := state.message(kind, text)
+	if r.poll != nil && !r.cancelled.Load() && (changed && time.Since(r.polled) > 50*time.Millisecond || time.Since(r.polled) > 200*time.Millisecond) {
+		r.polled = time.Now()
+		if !r.poll(state.percent(), state.action) {
+			r.Cancel()
+		}
+	}
 	if r.cancelled.Load() && (kind == msiProgress || kind == msiActionStart || kind == msiActionData) {
 		return idCancel
 	}
-	if state.message(kind, text) && r.update != nil {
+	if changed && r.update != nil {
 		r.update(state.percent(), state.action)
 	}
 	if kind == msiProgress || kind == msiActionStart || kind == msiActionData {
@@ -145,6 +199,35 @@ func handler(_ uintptr, msgType uintptr, msg *uint16) uintptr {
 // or an error code. It writes a verbose log to logPath. One install at a
 // time.
 func (r *msiRun) Install(path, properties, logPath string) uint32 {
+	return r.run(logPath, func() uintptr {
+		p, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			return uintptr(windows.ERROR_INVALID_PARAMETER)
+		}
+		cmd, err := windows.UTF16PtrFromString(properties)
+		if err != nil {
+			return uintptr(windows.ERROR_INVALID_PARAMETER)
+		}
+		code, _, _ := msiInstallProductW.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(cmd)))
+		return code
+	})
+}
+
+// Uninstall removes a product, with a result like Install's.
+func (r *msiRun) Uninstall(product, logPath string) uint32 {
+	const levelDefault, stateAbsent = 0, 2
+	return r.run(logPath, func() uintptr {
+		p, err := windows.UTF16PtrFromString(product)
+		if err != nil {
+			return uintptr(windows.ERROR_INVALID_PARAMETER)
+		}
+		cmd, _ := windows.UTF16PtrFromString("REBOOT=ReallySuppress")
+		code, _, _ := msiConfigureExW.Call(uintptr(unsafe.Pointer(p)), levelDefault, stateAbsent, uintptr(unsafe.Pointer(cmd)))
+		return code
+	})
+}
+
+func (r *msiRun) run(logPath string, do func() uintptr) uint32 {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	callbackOnce.Do(func() { callback = windows.NewCallback(handler) })
@@ -163,14 +246,5 @@ func (r *msiRun) Install(path, properties, logPath string) uint32 {
 			defer msiEnableLogW.Call(0, 0, 0)
 		}
 	}
-	p, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return uint32(windows.ERROR_INVALID_PARAMETER)
-	}
-	cmd, err := windows.UTF16PtrFromString(properties)
-	if err != nil {
-		return uint32(windows.ERROR_INVALID_PARAMETER)
-	}
-	code, _, _ := msiInstallProductW.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(cmd)))
-	return uint32(code)
+	return uint32(do())
 }
