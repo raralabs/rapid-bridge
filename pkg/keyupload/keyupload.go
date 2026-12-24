@@ -83,9 +83,31 @@ func Fingerprint(k Keys) (string, error) {
 		"ed25519_key_valid_until=" + until + "\n" +
 		"rsa_public_key=" + base64.StdEncoding.EncodeToString(rsa) + "\n" +
 		"rsa_key_valid_until=" + until + "\n"
+	return short(preimage), nil
+}
+
+// BankFingerprint is the fingerprint of a bank's two public keys, for the
+// customer to compare with the one the bank gives them: as Fingerprint, of
+// two lines. The banks compute the same value, so the format must not
+// change.
+func BankFingerprint(ed25519PEM, rsaPEM string) (string, error) {
+	ed, err := PublicKeyDER(ed25519PEM)
+	if err != nil {
+		return "", fmt.Errorf("ED25519 key: %w", err)
+	}
+	rsa, err := PublicKeyDER(rsaPEM)
+	if err != nil {
+		return "", fmt.Errorf("RSA key: %w", err)
+	}
+	return short("ed25519_public_key=" + base64.StdEncoding.EncodeToString(ed) + "\n" +
+		"rsa_public_key=" + base64.StdEncoding.EncodeToString(rsa) + "\n"), nil
+}
+
+// short is the first 80 bits of preimage's SHA-256, in groups of four.
+func short(preimage string) string {
 	sum := sha256.Sum256([]byte(preimage))
 	s := crockford.EncodeToString(sum[:10])
-	return s[0:4] + "-" + s[4:8] + "-" + s[8:12] + "-" + s[12:16], nil
+	return s[0:4] + "-" + s[4:8] + "-" + s[8:12] + "-" + s[12:16]
 }
 
 // Link is the portal address that opens Upload Keys with these keys. The

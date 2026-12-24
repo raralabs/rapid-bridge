@@ -204,6 +204,13 @@ rsa_key_valid_until=<until>T00:00:00Z
 
 `<until>` is the date in the link, the UTC date of the earlier of the two keys' expiry. The portal sends a date as midnight UTC. The portal's upload page shows the same fingerprint. Rapid Bridge Setup shows the same link and fingerprint; both use `pkg/keyupload`.
 
+Rapid Bridge also shows a fingerprint of the public keys it received from a bank, for the customer to compare with one the bank gives them. A bank computes it the same way, from these two lines, each ending in `\n`:
+
+```
+ed25519_public_key=<ED25519 key DER, standard base64>
+rsa_public_key=<RSA key DER, standard base64>
+```
+
 ### 2. init bank
 
 Initializes a bank configuration.
@@ -293,7 +300,7 @@ In local mode:
 - CORS is off, so web pages can't call the bridge from a browser.
 - Only `Authorization`, `Content-Type`, `Accept`, `X-Request-Id`, `X-Source-Slug`, `X-Destination-Slug` and `X-Key-Version` are forwarded to Rapid.
 - `rapid-bridge status [--json]` prints the same report as `GET /api/v1/setup`, read from the data folder, so it works while the service is stopped. Rapid Bridge Setup uses it.
-- `GET /api/v1/setup` reports what has been set up in this bridge. For each bank it lists the URLs, the token URL and whether its public keys have been fetched. For each application it lists the current key version, its validity and every key version with private keys on disk. It contains no secrets or private keys, and it reads the files on every call, so changes made with the CLI show up without a restart.
+- `GET /api/v1/setup` reports what has been set up in this bridge. For each bank it lists the URLs, the token URL, and its public keys (`public_keys`, with the date they were saved here) once they have been fetched. For each application it lists the current key version, its validity and every key version with private keys on disk. It contains no secrets or private keys, and it reads the files on every call, so changes made with the CLI show up without a restart.
 
 With HTTPS on as well, a program that takes over the port while the bridge is stopped can't pose as the bridge, because it doesn't have the certificate's key.
 
