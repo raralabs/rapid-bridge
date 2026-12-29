@@ -30,7 +30,7 @@ RAPID_PREVIEW=127.0.0.1:8123 go test -run TestPreview -timeout 0 .
 
 Then open `http://127.0.0.1:8123/?s=four`. `preview_test.go` lists the other scenes, such as `expired`, `many`, `offline`, `install`, `update` and `uninstall`.
 
-The upload link and the fingerprint of an application's keys come from the bridge's `pkg/keyupload`, which the CLI uses too; the bridge's README describes both under "Uploading keys". `go.mod` points at the bridge module with `replace rapid-bridge => ../`, so build Setup from inside this repository.
+The upload link and the fingerprint of an application's keys come from the bridge's `pkg/keyupload`, which the CLI uses too; [docs/uploading-keys.md](../docs/uploading-keys.md) describes both. `go.mod` points at the bridge module with `replace rapid-bridge => ../`, so build Setup from inside this repository.
 
 ## Command line
 
@@ -101,7 +101,7 @@ Add application lists the programs in the directory that work with Rapid Bridge,
 
 Add your banks lists the banks that use Rapid, and several can be added at once. "My bank isn't listed" asks for the portal address and code. When the directory can't be reached, the window uses the list it saved last.
 
-A bank's page shows the fingerprint of the keys received from it, to compare with the one the bank gives. The bridge's README has the format, under "Uploading keys".
+A bank's page shows the fingerprint of the keys received from it, to compare with the one the bank gives. [docs/uploading-keys.md](../docs/uploading-keys.md) has the format.
 
 Both lists come from the Rapid directory, a read-only JSON API (`pkg/directory` has the protocol):
 

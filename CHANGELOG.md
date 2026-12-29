@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+The Windows installer. It comes out once it is signed.
+
+### Added
+
+- The Windows installer needs 64-bit Windows 10 version 1803 or later, Windows 11, or Windows Server 2019 or later. Rapid Bridge Setup adds a bank only over `https://`; the CLI still accepts `http://`, for test servers.
+- The bridge runs as a Windows service. The Windows installer and Rapid Bridge Setup are in `installer/` and `setup-app/`. The service starts with Windows only when "Start Rapid Bridge when Windows starts" is ticked (off by default); signed-in users may start and stop it without administrator rights (`rapid-bridge installer startup`).
+- The Windows program is called "Rapid Bridge" in the Start menu. Its window starts and stops the bridge, adds several banks at once, shows when each application's keys expire, and shows the fingerprint of each bank's keys. It opens without administrator rights; Windows asks for them once, at the first change that needs them. It needs Microsoft Edge WebView2, which is part of Windows 11.
+- The Rapid directory gives each Rapid client its `client_id` on Rapid, the same at every bank, its `kind` (`file`, saved in Documents, or `installer`, a `.msi` or `.exe` Setup runs) and optional `instructions` shown after the download. Setup lists a kind it can't handle but offers no download for it. Optional `publisher`, `description`, `requirements` and `info_url` are shown on Setup's programs pages, which list programs in a section per publisher; Rara Labs' own are under "From Rara Labs", which says they're optional.
+- Rapid Bridge Setup reads the Rapid directory (`pkg/directory`, `/api/v1/rapid-clients` and `/api/v1/banks`): Add application lists its programs, says when a bank doesn't offer one yet, and downloads one to Documents after a size and SHA-256 check, and Add banks lists its banks. A wrong entry in the directory is skipped; the rest of the list still shows. The installer .exe shows one window from Install to the end: it installs with a progress bar, then offers to add banks and an application, make its keys, and download it. Windows asks for administrator rights once, when Install is clicked. The installer, Setup and the Installed apps entry use the Rapid icon.
+- Setup runs a Rapid client's installer (`kind: installer`), such as Rapid for Tally's. It checks the size and SHA-256, and that Rara Labs signed it, then runs a copy from a folder only administrators can write to. An installer that is changed or signed by anyone else is refused. One that isn't signed runs only after a warning, until Rara Labs has a code-signing certificate.
+- An icon near the clock, for everyone who signs in, shows whether the bridge is running. Its menu opens the window and starts or stops the bridge. It sends a notification before an application's keys expire and when the bridge couldn't start. Each person can hide it.
+- Uninstall, in Rapid Bridge's Settings or Windows' Installed apps, asks whether to delete the banks and private keys on the PC or keep them. A silent uninstall keeps them. Installed apps has an entry of its own, `RapidBridge`; Windows Installer's is hidden.
+
+### Changed
+
+- The service is stopped once the install has checked it, unless it starts with Windows. Programs, or Rapid Bridge Setup, start it when they need it.
+
+### Fixed
+
+- A failed or cancelled update puts the old version back, with its settings, and starts it again if it was running. Before, the old version was removed first and for good, so a failed update left no Rapid Bridge on the PC.
+- A bridge that was running before an update, a change of settings or a repair is running afterwards. Before, it was left stopped unless it starts with Windows.
+- An update or uninstall closes Rapid Bridge windows that are open. Before, one could stay open and go on running the old version.
+- Another build of the same version replaces the installed one instead of being installed next to it. The installer's window offers Install again when its version is already installed.
+
 ## 1.5.0
 
 The server and command line.

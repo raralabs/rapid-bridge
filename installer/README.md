@@ -13,7 +13,7 @@ What it installs:
 - Signed-in users (`INTERACTIVE`) may start and stop the service, without administrator rights, so a program on the PC can start the bridge when it needs it. They can't change or remove the service.
 - `C:\ProgramData\RapidBridge`: `.env`, `_rapid_bridge_data`, `certs`, `logs`. SYSTEM and Administrators have full control; the service account can read it and write only `logs`.
 - `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`, value `RapidBridge`: the icon near the clock, for everyone who signs in. It shows the bridge's state and doesn't start or stop anything by itself.
-- The bridge serves `https://127.0.0.1:<PORT>` (default 18443) in local mode, with a certificate made for this PC and added to the machine's trusted roots.
+- The bridge serves `https://127.0.0.1:<PORT>` (default 18443) behind an access key, with a certificate made for this PC and added to the machine's trusted roots.
 - `HKLM\SOFTWARE\RapidBridge`: `Port`, `Address`, `AccessKey`, `CertThumbprint`, `Home`, `Proxy` (without its password), `StartWithWindows` (`1` or empty). Every local user can read it, which is why every user and program on the PC can call the bridge.
 
 The .exe holds the MSI (`RapidBridge-<version>-x64.msi`) and a copy of Rapid Bridge Setup. The code is in `launcher/`. The person sees one window, Setup's, from the first page to the last:
