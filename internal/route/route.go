@@ -35,16 +35,19 @@ func SetupRoutes(e *echo.Echo, app *setup.Application, opts Options) {
 		AllowlistOnly: opts.LocalMode,
 	})
 
-	// Access tokens from the bank, signed with the program's key: programs
-	// hold no client or account secret.
-	api.POST("/token", handler.NewTokenHandler(service.NewTokenService(app.HTTP, app.KeyCache, app.Logger)).HandleToken)
-
-	// A business's accounts at one bank, asked for with the program's key,
-	// with the bank's reply decrypted.
-	accountsSecurity := security.NewSecurity(securityadapter.NewHybridCryptography())
-	api.POST("/accounts", handler.NewAccountsHandler(service.NewAccountsService(app.HTTP, app.KeyCache, *accountsSecurity, app.Logger)).HandleAccounts)
-
 	if opts.LocalMode {
+		// The bridge proves to the bank who is asking on these two, with
+		// the application's own key, so they exist only behind the access
+		// key. Without it, anyone who can reach the port could get a token.
+
+		// Access tokens from the bank: programs hold no client or account
+		// secret.
+		api.POST("/token", handler.NewTokenHandler(service.NewTokenService(app.HTTP, app.KeyCache, app.Logger)).HandleToken)
+
+		// A business's accounts at one bank, with the bank's reply decrypted.
+		accountsSecurity := security.NewSecurity(securityadapter.NewHybridCryptography())
+		api.POST("/accounts", handler.NewAccountsHandler(service.NewAccountsService(app.HTTP, app.KeyCache, *accountsSecurity, app.Logger)).HandleAccounts)
+
 		// What has been set up in this bridge, for programs on this
 		// machine. The access key protects every route.
 		api.GET("/setup", handler.NewSetupHandler(app.Logger).HandleSetup)

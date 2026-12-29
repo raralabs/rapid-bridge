@@ -6,24 +6,25 @@
 
 These change how an existing bridge behaves. Check them before you deploy.
 
-- **Reply bodies from Rapid are no longer logged.** Only the status and size are logged, because error replies can hold account details. Set `BRIDGE_LOG_RAPID_RESPONSES=true` to log them as before. The compose files in `deployment/` set it.
+- **Full replies from Rapid are no longer logged.** The status and size are logged, and for an error reply its message. Set `BRIDGE_LOG_RAPID_RESPONSES=true` to log full replies as before. The compose files in `deployment/` set it.
 - **Slugs are checked.** `X-Source-Slug`, `X-Destination-Slug`, `X-Key-Version` and the CLI's `--slug` must start with a letter or digit, contain only letters, digits, `.`, `_` and `-`, be at most 128 characters and not contain `..`. These values become folder names under `_rapid_bridge_data`; before, a header like `../../x` reached the file system. Requests with any other value now get 400. Rename any application or bank whose slug doesn't fit.
 - **An unknown destination bank gets 400**, not 500.
 - **Calls to Rapid time out after 120 seconds.** Before, they could wait forever.
 - **Every CLI command reads `.env`** when there is one, to apply `BRIDGE_PROXY_URL`. An invalid `.env` (a `BRIDGE_ACCESS_KEY` shorter than 32 characters, one of the two TLS settings without the other, or a proxy that isn't `http://`, `https://` or `socks5://`) now stops every command, including `init app` and `init bank`.
 - **`init app` and `init bank` exit with a non-zero code when they fail**, and print the error once. Before, some failures exited with 0.
 - **`--json` and `--generate` / `--fetch` never prompt.** For an application or bank that already exists they fail unless `--new-keys` / `--overwrite` is given.
-- **Go 1.24** is needed to build (the Docker image uses `golang:1.24`).
+- **Go 1.26.12** or later is needed to build (the Docker image uses `golang:1.26`). This and newer `echo`, `x/net` and `mapstructure` fix the known vulnerabilities `govulncheck` found.
 
 ### Added
 
 - Local mode (`BRIDGE_ACCESS_KEY`): serves programs on the same computer only, behind an access key, with optional HTTPS (`BRIDGE_TLS_CERT_FILE`, `BRIDGE_TLS_KEY_FILE`) and `GET /api/v1/setup`. `POST /api/v1/application/register` is off in local mode.
 - `BRIDGE_PROXY_URL`, `BRIDGE_LOG_FILE` and `BRIDGE_LOG_RAPID_RESPONSES`.
 - `--home` (or `RAPID_BRIDGE_HOME`) for the folder holding `.env` and `_rapid_bridge_data`.
-- Flags to run `init app` and `init bank` without prompts, and `keys show`, which prints an application's public keys, fingerprint and upload links.
+- Flags to run `init app` and `init bank` without prompts, and `keys show`, which prints an application's public keys, fingerprint and upload links. `init app` prints the same when it finishes.
 - `init bank --rapidUrl` takes the portal address on its own and fills in `/api/v1` and `/connect`.
 - The bridge runs as a Windows service. The Windows installer and Rapid Bridge Setup are in `installer/` and `setup-app/`. The service starts with Windows only when "Start Rapid Bridge when Windows starts" is ticked (off by default); signed-in users may start and stop it without administrator rights (`rapid-bridge installer startup`).
 - `POST /api/v1/token`: the bridge gets the bank's access token with a client assertion signed by the program's Ed25519 key, so programs no longer need a client or account secret. Without `key_version` it signs with the newest key and falls back to the one before it while the bank doesn't know the newest yet. See the README.
+- `POST /api/v1/token` and `POST /api/v1/accounts` exist only in local mode, and need a bank whose Rapid accepts client assertions.
 - `POST /api/v1/token` takes `grant_type`: `client_credentials` (the default, as before), `authorization_code` (`code`, `redirect_uri`, `code_verifier`) and `refresh_token` (`refresh_token`, optional `scope`). The two new grants sign with the application kid `application/<client_id>/sig/<key_version>` and take no `account_no`; the program runs the browser part of the flow itself.
 - `rapid-bridge status [--json]`: the `GET /api/v1/setup` report without the service. Rapid Bridge Setup adds banks and applications and makes keys while the service is stopped this way. Both reports give each bank's public keys (`public_keys`).
 - The Windows program is called "Rapid Bridge" in the Start menu. Its window starts and stops the bridge, adds several banks at once, shows when each application's keys expire, and shows the fingerprint of each bank's keys. It opens without administrator rights; Windows asks for them once, at the first change that needs them. It needs Microsoft Edge WebView2, which is part of Windows 11.
@@ -35,6 +36,7 @@ These change how an existing bridge behaves. Check them before you deploy.
 
 ### Changed
 
+- The Windows installer needs Windows 10 version 1803, Windows Server 2019 or later, and Rapid Bridge Setup adds a bank only over `https://`. The CLI still accepts `http://`, for test servers.
 - The service is stopped once the install has checked it, unless it starts with Windows. Programs, or Rapid Bridge Setup, start it when they need it.
 
 ### Fixed

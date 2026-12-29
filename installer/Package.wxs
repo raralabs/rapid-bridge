@@ -44,6 +44,14 @@
                   DowngradeErrorMessage="A newer version of Rapid Bridge is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Launch Condition="VersionNT64" Message="Rapid Bridge needs 64-bit Windows." />
+    <!-- Build 17134 is Windows 10 version 1803, the first with the .NET
+         Framework 4.7.2 that the custom actions need. VersionNT can't tell:
+         it is 603 on every Windows since 8.1. "Installed" lets a PC that
+         has Rapid Bridge always change or remove it. -->
+    <Property Id="RB_WINDOWS_BUILD" Secure="yes">
+      <RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR RB_WINDOWS_BUILD &gt;= 17134" Message="Rapid Bridge needs Windows 10 version 1803 or later, Windows 11, or Windows Server 2019 or later." />
 
     <!-- Installed apps shows the entry below (InstalledApps) instead of
          Windows Installer's own, so that Uninstall there opens Rapid Bridge,

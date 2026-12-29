@@ -54,6 +54,8 @@ Third-party services interact with Rapid Bridge by sending HTTP POST requests to
 
 ### Access tokens: `POST /api/v1/token`
 
+Only in [local mode](#local-mode). Without an access key this route doesn't exist, because the bridge signs the request itself and anyone who can reach it would get a token. The bank's Rapid must accept client assertions.
+
 The bridge gets the bank's access token for a program, so the program holds no client or account secret. It signs a client assertion (RFC 7523) with the Ed25519 key of the program's client ID and sends it to the bank's token endpoint, `<rapid_url>/oauth/token`.
 
 ```json
@@ -104,6 +106,8 @@ The reply is the bank's status and JSON, with `key_version` added (also in the `
 The application's slug in this bridge is its client ID: make its keys with `rapid-bridge init app --slug <client_id>`.
 
 ### A business's accounts: `POST /api/v1/accounts`
+
+Only in [local mode](#local-mode), for the same reason. The bank's Rapid must have `/linked-accounts`.
 
 The accounts a business has linked to an application at one bank. The program asks once per bank, so one bank failing doesn't stop the others.
 
@@ -186,13 +190,13 @@ rapid-bridge init app --slug <application-slug>
 rapid-bridge init app --slug dummy-app --generate --new-keys --valid-days 365 --json
 ```
 
-An application doesn't belong to a bank. It can call any bank whose portal has its public keys. When it finishes, `init app` prints the fingerprint and an upload link for each bank set up here; with no bank set up yet, it prints the keys to enter by hand.
+An application doesn't belong to a bank. It can call any bank whose portal has its public keys. When it finishes, `init app` prints an upload link for each bank set up here, the fingerprint, and the keys to enter by hand where the portal doesn't have the page the link opens.
 
 Older key versions stay on disk and keep working: requests that send an older `X-Key-Version` are signed with that version's keys. Send the new version only after its public keys have been uploaded to the portal.
 
 ### keys show
 
-Prints the upload links and fingerprint for an application's newest keys again, as `init app` does after making them. Use it after adding a bank.
+Prints the upload links, fingerprint and public keys of an application's newest keys again, as `init app` does after making them. Use it after adding a bank.
 
 ```bash
 rapid-bridge keys show --slug dummy-app
@@ -318,6 +322,7 @@ In local mode:
 - Every request must send the key in the `X-Bridge-Access-Key` header. This applies to all routes, including `/swagger`. The header is never forwarded to Rapid.
 - `POST /api/v1/application/register` is off: a program holding the access key could otherwise make keys and change `core.json`. Add applications with `rapid-bridge init app` (or Rapid Bridge Setup on Windows).
 - CORS is off, so web pages can't call the bridge from a browser.
+- `POST /api/v1/token` and `POST /api/v1/accounts` are on. They exist only in local mode.
 - Only `Authorization`, `Content-Type`, `Accept`, `X-Request-Id`, `X-Source-Slug`, `X-Destination-Slug` and `X-Key-Version` are forwarded to Rapid.
 - `rapid-bridge status [--json]` prints the same report as `GET /api/v1/setup`, read from the data folder, so it works while the service is stopped. Rapid Bridge Setup uses it.
 - `GET /api/v1/setup` reports what has been set up in this bridge. For each bank it lists the URLs, the token URL, and its public keys (`public_keys`, with the date they were saved here) once they have been fetched. For each application it lists the current key version, its validity and every key version with private keys on disk. It contains no secrets or private keys, and it reads the files on every call, so changes made with the CLI show up without a restart.

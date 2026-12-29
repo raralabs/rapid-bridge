@@ -152,6 +152,9 @@ func (a *App) FetchBankKeys(code, expect string) error {
 		if b.Slug != code {
 			continue
 		}
+		if _, err := checkURL(b.RapidURL, "The bank's address in Rapid Bridge"); err != nil {
+			return err
+		}
 		out, err := a.sys.RunBridge(inst.Home, "init", "bank", "--slug", b.Slug, "--rapidUrl", b.RapidURL, "--rapidAPIUrl", b.RapidAPIURL, "--fetch", "--overwrite", "--json")
 		if err != nil {
 			detail := bridgeError(out, err)

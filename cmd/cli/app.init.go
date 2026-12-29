@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"rapid-bridge/constants"
 	keymanagementfs "rapid-bridge/internal/adapter/keymanagement_fs"
 	keyhandler "rapid-bridge/internal/handler"
@@ -172,7 +173,7 @@ example from a setup program:
 			return out.fail(err)
 		}
 		if !out.json {
-			info.print()
+			info.print(os.Stdout)
 		}
 		return out.result(info)
 	},
