@@ -65,3 +65,5 @@ cmd/server/__debug*
 /keys/*
 
 _pg_data
+/_rapid_bridge_data.zip
+/main

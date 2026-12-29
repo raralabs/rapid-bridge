@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"rapid-bridge/constants"
@@ -141,21 +142,21 @@ func bankRapidURL(bank string) string {
 	return b.RapidURL
 }
 
-// print tells a person how to upload the keys.
-func (u *uploadInfo) print() {
-	fmt.Printf("\nUpload the public keys of %s in the portal of each bank it will call.\n", u.Slug)
+// print tells a person how to upload the keys. The keys are always there:
+// not every bank's portal has the page the links open yet.
+func (u *uploadInfo) print(w io.Writer) {
+	fmt.Fprintf(w, "\nUpload the public keys of %s in the portal of each bank it will call.\n", u.Slug)
 	if len(u.UploadLinks) == 0 {
-		fmt.Printf("\nNo bank is set up here yet, so there is no upload link. Add one with \"rapid-bridge init bank\", then run:\n  rapid-bridge keys show --slug %s\nor enter the keys below by hand.\n", u.Slug)
+		fmt.Fprintf(w, "\nNo bank is set up here yet, so there is no upload link. Add one with \"rapid-bridge init bank\", then run:\n  rapid-bridge keys show --slug %s\nor enter the keys below by hand.\n", u.Slug)
 	} else {
-		fmt.Println("\nOpen the link for the bank, log in if asked, and check that the portal shows the same fingerprint:")
+		fmt.Fprintln(w, "\nOpen the link for the bank, log in if asked, and check that the portal shows the same fingerprint:")
 		for _, l := range u.UploadLinks {
-			fmt.Printf("\n  %s:\n  %s\n", l.Bank, l.URL)
+			fmt.Fprintf(w, "\n  %s:\n  %s\n", l.Bank, l.URL)
 		}
+		fmt.Fprintln(w, "\nIf the portal says the page doesn't exist, open the application there, choose Upload Keys and enter these by hand:")
 	}
-	fmt.Printf("\n  Fingerprint:  %s\n  Key version:  %s\n  Valid until:  %s\n", u.Fingerprint, u.KeyVersion, u.ValidUntil)
-	if len(u.UploadLinks) == 0 {
-		fmt.Printf("\nED25519 public key:\n%s\nRSA public key:\n%s\n", strings.TrimSpace(u.Ed25519PublicKey), strings.TrimSpace(u.RSAPublicKey))
-	}
+	fmt.Fprintf(w, "\n  Fingerprint:  %s\n  Key version:  %s\n  Valid until:  %s\n", u.Fingerprint, u.KeyVersion, u.ValidUntil)
+	fmt.Fprintf(w, "\nED25519 public key:\n%s\nRSA public key:\n%s\n", strings.TrimSpace(u.Ed25519PublicKey), strings.TrimSpace(u.RSAPublicKey))
 }
 
 var keysShowSlug, keysShowBank string
@@ -192,7 +193,7 @@ the --bank one.
 			return out.fail(err)
 		}
 		if !out.json {
-			info.print()
+			info.print(os.Stdout)
 		}
 		return out.result(info)
 	},
