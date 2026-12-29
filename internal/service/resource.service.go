@@ -20,6 +20,7 @@ type RapidResourceService struct {
 	logger   port.Logger
 	config   port.ServerConfig
 	keyCache port.KeyCache
+	rapid    adapter.RapidLinks
 }
 
 func (r *RapidResourceService) HandleResource(c echo.Context, request application.ResourceRequest) (application.ResourceResponse, error) {
@@ -29,10 +30,38 @@ func (r *RapidResourceService) HandleResource(c echo.Context, request applicatio
 	to := ctx.Value(constants.To).(string)
 	keyVersion := ctx.Value(constants.KeyVersion).(string)
 
+	// The Rapid to call: RAPID_LINKS_URL when set, else the bank's own.
+	rapidLinksUrl := r.config.GetRapidLinksUrl()
+	if rapidLinksUrl == "" {
+		var err error
+		if rapidLinksUrl, err = adapter.BankRapidURL(to); err != nil {
+			r.logger.Error("Unknown destination bank", zap.String("destination_slug", to), zap.String("error", err.Error()))
+			return application.ResourceResponse{
+				StatusCode: 400,
+				Message:    err.Error(),
+			}, err
+		}
+	}
+
+	r.logger.Info("Application details for Rapid request",
+		zap.String("source_slug", from),
+		zap.String("destination_slug", to),
+		zap.String("key_version", keyVersion),
+		zap.String("rapid_url", rapidLinksUrl),
+		zap.String("rapid_url_path", c.Request().URL.Path),
+	)
+
 	// Load keys from cache instead of file
 	// If loading from cache fails then loading keys from the file structure
 
-	keys := r.keyCache.GetKeys(from, to, keyVersion)
+	keys, err := r.keyCache.GetKeys(from, to, keyVersion)
+	if err != nil {
+		r.logger.Error("Failed to load keys", zap.String("error", err.Error()))
+		return application.ResourceResponse{
+			StatusCode: 400,
+			Message:    "Keys not available: " + err.Error(),
+		}, err
+	}
 
 	// Marshal request into JSON
 	data, err := json.Marshal(request)
@@ -84,8 +113,7 @@ func (r *RapidResourceService) HandleResource(c echo.Context, request applicatio
 	}
 
 	// Send request to Rapid Links
-	rapidLinksUrl := r.config.GetRapidLinksUrl()
-	rapidResourceResponse, err := adapter.SendRequestToRapidLinks(r.logger, rapidLinksUrl, c.Request().URL.Path, rapidResourceRequest, c.Request().Header)
+	rapidResourceResponse, err := r.rapid.Send(r.logger, rapidLinksUrl, c.Request().URL.Path, rapidResourceRequest, c.Request().Header)
 	if err != nil {
 		r.logger.Error("Failed to send request to Rapid Links", zap.String("error", err.Error()))
 		return application.ResourceResponse{
@@ -149,12 +177,13 @@ func (r *RapidResourceService) HandleResource(c echo.Context, request applicatio
 
 }
 
-func NewRapidResourceService(keyLoader port.KeyLoader, security security.Security, logger port.Logger, config port.ServerConfig, keyCache port.KeyCache) *RapidResourceService {
+func NewRapidResourceService(keyLoader port.KeyLoader, security security.Security, logger port.Logger, config port.ServerConfig, keyCache port.KeyCache, rapid adapter.RapidLinks) *RapidResourceService {
 	return &RapidResourceService{
 		loader:   keyLoader,
 		security: security,
 		logger:   logger,
 		config:   config,
 		keyCache: keyCache,
+		rapid:    rapid,
 	}
 }

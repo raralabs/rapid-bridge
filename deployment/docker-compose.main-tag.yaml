@@ -1,0 +1,21 @@
+services:
+
+
+  rapid-bridge:
+    container_name: rapid-bridge
+    restart: unless-stopped
+    image: ghcr.io/raralabs/rapid-bridge:${DRONE_TAG}
+    build:
+      context: ../
+      dockerfile: deployment/Dockerfile
+    environment:
+      - TZ=Asia/Kathmandu
+      # Log Rapid reply bodies, as before the setting existed.
+      - BRIDGE_LOG_RAPID_RESPONSES=true
+    ports:
+      - "8081:8081"
+    networks:
+      - rapid
+
+networks:
+  rapid:

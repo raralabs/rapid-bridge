@@ -1,12 +1,10 @@
-FROM golang:1.23.4-bullseye As build
+FROM golang:1.26-bookworm As build
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends git
 
-
 COPY go.mod ./
 COPY go.sum ./
-
 
 # Add the private key arg
 ARG SSH_PRIVATE_KEY
@@ -44,5 +42,5 @@ RUN apt-get update && \
 
 COPY  --from=build /app/rapid-bridge ./rapid-bridge
 
-CMD ["./rapid-bridge", "init", "server"]
+CMD ["./rapid-bridge", "init", "server"] 
 

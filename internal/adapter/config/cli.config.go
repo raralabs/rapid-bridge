@@ -2,11 +2,13 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"rapid-bridge/constants"
 	"rapid-bridge/domain/port"
+	"rapid-bridge/pkg/util"
 	"time"
 
 	"github.com/spf13/viper"
@@ -96,26 +98,18 @@ func (f *FileConfigAdapter) SaveApplicationConfigToFile() error {
 
 	// create folder
 	if err := os.MkdirAll(folderPath, 0755); err != nil {
-		fmt.Println("Error creating directory:", err)
+		fmt.Fprintln(os.Stderr, "Error creating directory:", err)
 		return err
 	}
-
-	// create file
-	file, err := os.Create(filePath)
-	if err != nil {
-		fmt.Println("Error creating file:", err)
-		return err
-	}
-	defer file.Close()
 
 	// write to file
 	dataToWrite, err := json.Marshal(f.CLIConfig.ApplicationDetails)
 	if err != nil {
-		fmt.Println("Error marshalling data", err)
+		fmt.Fprintln(os.Stderr, "Error marshalling data", err)
 		return err
 	}
-	if err := os.WriteFile(filePath, dataToWrite, 0644); err != nil {
-		fmt.Println("Error writing to file", err)
+	if err := util.WriteFileAtomic(filePath, dataToWrite, 0644); err != nil {
+		fmt.Fprintln(os.Stderr, "Error writing to file", err)
 		return err
 	}
 
@@ -131,26 +125,18 @@ func (f *FileConfigAdapter) SaveBankConfigToFile() error {
 
 	// create folder
 	if err := os.MkdirAll(folderPath, 0755); err != nil {
-		fmt.Println("Error creating directory:", err)
+		fmt.Fprintln(os.Stderr, "Error creating directory:", err)
 		return err
 	}
-
-	// create file
-	file, err := os.Create(filePath)
-	if err != nil {
-		fmt.Println("Error creating file:", err)
-		return err
-	}
-	defer file.Close()
 
 	// write to file
 	dataToWrite, err := json.Marshal(f.CLIConfig.BankDetails)
 	if err != nil {
-		fmt.Println("Error marshalling data", err)
+		fmt.Fprintln(os.Stderr, "Error marshalling data", err)
 		return err
 	}
-	if err := os.WriteFile(filePath, dataToWrite, 0644); err != nil {
-		fmt.Println("Error writing to file", err)
+	if err := util.WriteFileAtomic(filePath, dataToWrite, 0644); err != nil {
+		fmt.Fprintln(os.Stderr, "Error writing to file", err)
 		return err
 	}
 
@@ -169,7 +155,7 @@ func (f *FileConfigAdapter) SaveConfigToFile() error {
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
-	if err := os.WriteFile(constants.RapidBridgeData+"/core.json", data, 0644); err != nil {
+	if err := util.WriteFileAtomic(constants.RapidBridgeData+"/core.json", data, 0644); err != nil {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
 	return nil
@@ -212,18 +198,21 @@ func LoadApplicationSpecificConfig(applicationSlug string) port.ApplicationDetai
 	return applicationDetails
 }
 
-func LoadBankSpecificConfig(bankSlug string) port.BankDetails {
+// ReadBankSpecificConfig reads a bank's config. It fails, rather than
+// panicking, when the bank is not set up in this bridge.
+func ReadBankSpecificConfig(bankSlug string) (port.BankDetails, error) {
+	var bankDetails port.BankDetails
 	configPath := filepath.Join(constants.RapidBridgeData, constants.Bank, bankSlug, bankSlug+".json")
 
 	configData, err := os.ReadFile(configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return bankDetails, fmt.Errorf("bank %s is not set up in this bridge", bankSlug)
+	}
 	if err != nil {
-		panic(fmt.Errorf("fatal error reading config file: %w", err))
+		return bankDetails, fmt.Errorf("bank %s: %w", bankSlug, err)
 	}
-
-	var bankDetails port.BankDetails
 	if err := json.Unmarshal(configData, &bankDetails); err != nil {
-		panic(fmt.Errorf("unable to decode into struct: %w", err))
+		return bankDetails, fmt.Errorf("bank %s: %w", bankSlug, err)
 	}
-
-	return bankDetails
+	return bankDetails, nil
 }
