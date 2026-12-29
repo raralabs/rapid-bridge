@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rsa"
 	"fmt"
+	"os"
 	"rapid-bridge/constants"
 	"rapid-bridge/domain/keys"
 	"rapid-bridge/domain/port"
@@ -115,19 +116,19 @@ func (k *KeyService) UseExistingApplicationKeys(applicationSlug, ulid string, rs
 	}
 
 	if err := k.KeySaver.SaveRSAPrivateKeyToPEM(rsaPrivateKey.(*rsa.PrivateKey), util.GetRSAPrivateKeyPath(applicationSlug, ulid)); err != nil {
-		fmt.Println("Error while saving rsa private key to pem file: ", err)
+		fmt.Fprintln(os.Stderr, "Error while saving rsa private key to pem file: ", err)
 	}
 
 	if err := k.KeySaver.SaveRSAPublicKeyToPEM(rsaPublicKey.(*rsa.PublicKey), util.GetRSAPublicKeyPath(applicationSlug, ulid)); err != nil {
-		fmt.Println("Error while saving rsa public key to pem file: ", err)
+		fmt.Fprintln(os.Stderr, "Error while saving rsa public key to pem file: ", err)
 	}
 
 	if err := k.KeySaver.SaveEd25519PrivateKeyToPEM(ed25519PrivateKey.(ed25519.PrivateKey), util.GetEd25519PrivateKeyPath(applicationSlug, ulid)); err != nil {
-		fmt.Println("Error while saving ed25519 private key to pem file: ", err)
+		fmt.Fprintln(os.Stderr, "Error while saving ed25519 private key to pem file: ", err)
 	}
 
 	if err := k.KeySaver.SaveEd25519PublicKeyToPEM(ed25519PublicKey.(ed25519.PublicKey), util.GetEd25519PublicKeyPath(applicationSlug, ulid)); err != nil {
-		fmt.Println("Error while saving ed25519 public key to pem file: ", err)
+		fmt.Fprintln(os.Stderr, "Error while saving ed25519 public key to pem file: ", err)
 	}
 
 	return nil
@@ -152,11 +153,11 @@ func (k *KeyService) UseExistingBankKeys(bankSlug string, rsaPublicKeyPath, ed25
 	}
 
 	if err := k.KeySaver.SaveRSAPublicKeyToPEM(rsaPublicKey.(*rsa.PublicKey), util.GetBankRSAPublicKeyPath(bankSlug)); err != nil {
-		fmt.Println("Error while saving bank rsa public key to pem file: ", err)
+		fmt.Fprintln(os.Stderr, "Error while saving bank rsa public key to pem file: ", err)
 	}
 
 	if err := k.KeySaver.SaveEd25519PublicKeyToPEM(ed25519PublicKey.(ed25519.PublicKey), util.GetBankEd25519PublicKeyPath(bankSlug)); err != nil {
-		fmt.Println("Error while saving bank ed25519 public key to pem file: ", err)
+		fmt.Fprintln(os.Stderr, "Error while saving bank ed25519 public key to pem file: ", err)
 	}
 
 	return nil
@@ -208,7 +209,15 @@ func (k *KeyService) FetchBankPublicKeys(rapidUrl string) (string, string, error
 		return "", "", err
 	}
 
-	publicKeys := pubKeyResponse.Data["data"].(map[string]interface{})
+	// A wrong address or bank answers with an error page; report it instead
+	// of crashing on the missing "data".
+	if pubKeyResponse.StatusCode != 200 {
+		return "", "", fmt.Errorf("%s/public-key answered HTTP %d", rapidUrl, pubKeyResponse.StatusCode)
+	}
+	publicKeys, ok := pubKeyResponse.Data["data"].(map[string]interface{})
+	if !ok {
+		return "", "", fmt.Errorf("%s/public-key answered without public keys", rapidUrl)
+	}
 
 	bankRsaPublicKey, ok := publicKeys["rsaPublicKey"].(string)
 	if !ok {

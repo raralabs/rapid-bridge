@@ -16,6 +16,7 @@ func NewCustomValidator() *CustomValidator {
 	validate := validator.New()
 
 	validate.RegisterValidation("date", validateDate)
+	validate.RegisterValidation("slug", func(fl validator.FieldLevel) bool { return ValidSlug(fl.Field().String()) })
 
 	validate.RegisterTagNameFunc(func(fld reflect.StructField) string {
 		name := strings.SplitN(fld.Tag.Get("json"), ",", 2)[0]
