@@ -1,6 +1,12 @@
 # Windows installer
 
-One file ships: `RapidBridge-<version>-x64.exe`. It installs the bridge on one PC for programs on that PC, such as accounting or ERP software:
+One file ships: `RapidBridge-<version>-x64.exe`. It installs the bridge on one PC for programs on that PC, such as accounting or ERP software.
+
+**Needs** 64-bit Windows 10 version 1803 or later, Windows 11, or Windows Server 2019 or later. The MSI refuses older versions.
+
+**Every user of the PC can use the bridge**, with the applications set up in it. Don't install it on a PC where that isn't acceptable.
+
+What it installs:
 
 - `C:\Program Files\Rapid Bridge\rapid-bridge.exe` and `RapidBridgeSetup.exe` ("Rapid Bridge" in the Start menu, called Setup in these pages)
 - Windows service `RapidBridge`, running as its own virtual account `NT SERVICE\RapidBridge` rather than LocalSystem. It restarts 10 seconds after a crash. By default it does not start with Windows, and the install stops it again once it has checked it: it runs when a program or a person starts it. "Start Rapid Bridge when Windows starts" in the installer, "Start with Windows" in Rapid Bridge's Settings, or `START_WITH_WINDOWS=1`, changes that.
@@ -8,7 +14,7 @@ One file ships: `RapidBridge-<version>-x64.exe`. It installs the bridge on one P
 - `C:\ProgramData\RapidBridge`: `.env`, `_rapid_bridge_data`, `certs`, `logs`. SYSTEM and Administrators have full control; the service account can read it and write only `logs`.
 - `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`, value `RapidBridge`: the icon near the clock, for everyone who signs in. It shows the bridge's state and doesn't start or stop anything by itself.
 - The bridge serves `https://127.0.0.1:<PORT>` (default 18443) in local mode, with a certificate made for this PC and added to the machine's trusted roots.
-- `HKLM\SOFTWARE\RapidBridge`: `Port`, `Address`, `AccessKey`, `CertThumbprint`, `Home`, `Proxy` (without its password), `StartWithWindows` (`1` or empty). Every local user can read it, so every user and program on the PC can call the bridge with the applications set up in it. Install it only where that is acceptable.
+- `HKLM\SOFTWARE\RapidBridge`: `Port`, `Address`, `AccessKey`, `CertThumbprint`, `Home`, `Proxy` (without its password), `StartWithWindows` (`1` or empty). Every local user can read it, which is why every user and program on the PC can call the bridge.
 
 The .exe holds the MSI (`RapidBridge-<version>-x64.msi`) and a copy of Rapid Bridge Setup. The code is in `launcher/`. The person sees one window, Setup's, from the first page to the last:
 

@@ -132,6 +132,23 @@ func TestDeskRefused(t *testing.T) {
 	}
 }
 
+func TestBankAddressesAreHTTPS(t *testing.T) {
+	for _, typed := range []string{"portal.bankabc.example", " https://portal.bankabc.example/login "} {
+		api, connect, err := portalURLs(typed)
+		if err != nil || api != "https://portal.bankabc.example/api/v1" || connect != "https://portal.bankabc.example/connect" {
+			t.Errorf("%q = %q, %q, %v", typed, api, connect, err)
+		}
+	}
+	for _, typed := range []string{"http://portal.bankabc.example", "HTTP://portal.bankabc.example", "ftp://portal.bankabc.example", "https://", ""} {
+		if api, _, err := portalURLs(typed); err == nil {
+			t.Errorf("%q is accepted as %q", typed, api)
+		}
+	}
+	if _, err := checkURL("http://portal.bankabc.example/api/v1", "The address"); err == nil {
+		t.Error("an http address is accepted")
+	}
+}
+
 func TestDeskBankKeys(t *testing.T) {
 	p, d := sample(t, "four")
 	d.state()

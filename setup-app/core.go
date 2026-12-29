@@ -156,7 +156,9 @@ func validSlug(s string) bool {
 
 // portalURLs turns what the user typed as the portal address into the two
 // URLs the bridge needs. Most banks use /api/v1 and /connect on the portal
-// host; Advanced on the Add bank page overrides them.
+// host; Advanced on the Add bank page overrides them. Only https is allowed:
+// the bank's public keys are read from there, and over http anyone on the
+// network could send their own instead.
 func portalURLs(portal string) (rapidURL, apiURL string, err error) {
 	portal = strings.TrimSpace(portal)
 	if portal == "" {
@@ -166,7 +168,10 @@ func portalURLs(portal string) (rapidURL, apiURL string, err error) {
 		portal = "https://" + portal
 	}
 	u, err := url.Parse(portal)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+	if err == nil && u.Scheme == "http" {
+		return "", "", errors.New("Rapid Bridge connects to a bank only over https://. Enter the address without http://, for example portal.bankabc.rapidlinks.io.")
+	}
+	if err != nil || u.Hostname() == "" || u.Scheme != "https" {
 		return "", "", errors.New("That is not a web address. Enter it like portal.bankabc.rapidlinks.io.")
 	}
 	base := u.Scheme + "://" + u.Host
@@ -176,7 +181,7 @@ func portalURLs(portal string) (rapidURL, apiURL string, err error) {
 func checkURL(s, what string) (string, error) {
 	s = strings.TrimSpace(s)
 	u, err := url.Parse(s)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Hostname() == "" || u.Scheme != "https" {
 		return "", fmt.Errorf("%s must be a full address starting with https://.", what)
 	}
 	return strings.TrimRight(s, "/"), nil
