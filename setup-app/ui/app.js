@@ -11,7 +11,14 @@ const h = (t, ...v) => new Html(t.reduce((a, s, i) => a + put(v[i - 1]) + s));
 const icon = (d, s = 18, w = 1.8) => new Html(`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
 const I = {
   power: '<path d="M12 3v9"/><path d="M6.6 6.8a8 8 0 1 0 10.8 0"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
-  apps: '<rect x="4" y="4" width="16" height="13" rx="1.5"/><path d="M9 21h6M12 17v4"/>', bank: '<path d="M3 9l9-5 9 5M5 9v9M10 9v9M14 9v9M19 9v9M3 20h18"/>',
+  apps: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/>', bank: '<path d="M3 9l9-5 9 5M5 9v9M10 9v9M14 9v9M19 9v9M3 20h18"/>',
+  copy: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>',
+  out: '<path d="M13.5 4.5H19.5V10.5M19 5l-8 8"/><path d="M18 14v4a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2h4"/>',
+  key: '<circle cx="8.5" cy="15.5" r="4.5"/><path d="M11.8 12.2L20 4M16.5 7.5l3 3"/>',
+  save: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>', folder: '<path d="M3.5 18V6.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z"/>',
+  file: '<path d="M13.5 3.5H7a1.5 1.5 0 0 0-1.5 1.5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8.5z"/><path d="M13.5 3.5v5h5"/>',
+  trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.2 11v5.5M13.8 11v5.5"/>', globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5.5 5 11.5 0 17M12 3.5c-5 5.5-5 11.5 0 17"/>',
+  screen: '<rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M8.5 20h7M14 13.5h3.5"/>', again: '<path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 3.5v4h-4"/>', info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.9v.1"/>',
   gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', tick: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>', shield: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>',
   find: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>', plus: '<path d="M12 6v12M6 12h12"/>', warn: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.4v.1"/>',
@@ -22,10 +29,27 @@ const byName = (x, y) => x.name.localeCompare(y.name);
 const initials = n => { const w = n.replace(/ (Bank|Ltd|Limited)\b.*$/i, "").split(/[\s._-]+/).filter(Boolean); return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || "?").slice(0, 2)).toUpperCase(); };
 
 // b is a button. "adm" in its class shows the shield: Windows may ask.
+// "i-copy" shows the picture I.copy.
 const b = (text, act, cls = "", v = "", off = false) => {
   const mine = U.busy === act + "|" + v;
-  return h`<button class="btn ${cls}" data-a="${act}" data-v="${v}" ${off || U.busy ? new Html("disabled") : ""}>${mine ? h`<i class="spin"></i>` : cls.includes("adm") ? icon(I.shield, 15) : ""}${text}</button>`;
+  return h`<button class="btn ${cls}" data-a="${act}" data-v="${v}" ${off || U.busy ? new Html("disabled") : ""}>${mine ? h`<i class="spin"></i>` : cls.includes("adm") ? icon(I.shield, 15) : ""}${!mine && /i-(\w+)/.test(cls) ? icon(I[/i-(\w+)/.exec(cls)[1]], 15) : ""}${text}</button>`;
 };
+// power is one drawing, so the ring and the mark stay sharp at every scale.
+const power = (kind, text, off) => h`<button class="power ${kind}" data-a="power" ${off ? new Html("disabled") : ""}>${new Html(`<svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
+  <defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="g1"/><stop offset="1" class="g2"/></linearGradient></defs>
+  <circle class="halo" cx="60" cy="60" r="59"/><circle class="track" cx="60" cy="60" r="51" fill="none" stroke-width="4"/><circle class="arc" cx="60" cy="60" r="51" fill="none" stroke-width="4" stroke-linecap="round" pathLength="100" stroke-dasharray="26 74"/>
+  <circle class="disc" cx="60" cy="60" r="43" fill="url(#pg)"/><path class="mark" d="M60 40v19M47.6 46.7a19 19 0 1 0 24.8 0" fill="none" stroke-width="5" stroke-linecap="round"/></svg>`)}<span>${text}</span></button>`;
+// flow is the applications, the bridge and the banks, with one line to each
+// group: it shows what the bridge does, not whether a bank answers.
+const flow = kind => {
+  if (!V.known || !V.banks.length || !V.apps.length) return "";
+  const col = l => { const c = l.length > 3 ? 2 : 3; return h`<span class="fc">${l.slice(0, c).map(x => pic(x, 32))}${l.length > c && h`<span class="lg more">+${l.length - c}</span>`}</span>`; };
+  return h`<div class="flow ${kind}" role="img" aria-label="${plural(V.apps.length, "application")} and ${plural(V.banks.length, "bank")} use Rapid Bridge">${col([...V.apps].sort(byName))}<i></i><img src="${ICON}" alt=""><i></i>${col([...V.banks].sort(byName))}</div>`;
+};
+// site is a portal's address as people read it.
+const site = u => String(u).replace(/^https?:\/\//, "");
+// steps shows instructions with more than one line as a numbered list.
+const steps = text => { const l = String(text).split(/\n+/).map(x => x.trim().replace(/^\d+[.)]\s+/, "")).filter(Boolean); return l.length > 1 ? h`<ol class="how">${l.map(x => h`<li><span>${x}</span></li>`)}</ol>` : h`<div class="box">${text}</div>`; };
 const link = (text, act, v = "") => h`<button class="link" data-a="${act}" data-v="${v}">${text}</button>`;
 const back = (text, to) => h`<button class="back" data-a="go" data-v="${to}">${icon(I.left, 14, 2.2)}${text}</button>`;
 const pic = (x, s = 36) => h`<span class="lg" style="width:${s}px;height:${s}px;font-size:${Math.round(s * .36)}px">${L[x.logo] ? h`<img src="${L[x.logo]}" alt="">` : initials(x.name)}</span>`;
@@ -74,37 +98,39 @@ const R = {
   home() {
     const failed = U.failed && V.service === "stopped" ? U.failed : null;
     const m = failed ? ["err", "Try again", "Rapid Bridge could not start", failed.failed === "port" ? `Another program is using port ${V.port}, which Rapid Bridge needs.` : "The log says why."] : {
-      running: ["on", "Stop", "Rapid Bridge is running", "Programs on this PC can reach your banks."],
-      starting: ["wait", "Starting", "Starting Rapid Bridge", ""], stopping: ["wait", "Stopping", "Stopping Rapid Bridge", ""],
+      running: ["on", "Stop", "Rapid Bridge is running", V.known && !V.banks.length ? "Add your banks so that programs on this PC can reach them." : "Programs on this PC can reach your banks."],
+      starting: ["wait", "Starting", "Starting Rapid Bridge", "This takes a few seconds."], stopping: ["wait", "Stopping", "Stopping Rapid Bridge", ""],
       missing: ["err", "Try again", "Rapid Bridge's service is missing", "Install Rapid Bridge again. Your banks and keys stay as they are."],
     }[V.service] || ["", "Start", "Rapid Bridge is stopped", "Programs on this PC can't reach your banks until it is started."];
-    const top = h`<div class="hero"><button class="power ${m[0]}" data-a="power" ${m[0] === "wait" || U.busy ? new Html("disabled") : ""}><span>${icon(I.power, 44, 2)}</span>${m[1]}</button>
-      <div aria-live="polite"><h3 tabindex="-1">${m[2]}</h3>${m[3] && h`<p>${m[3]}</p>`}${failed && h`<div class="btns" style="margin-top:0">${failed.failed === "port" && failed.free && b(`Use port ${failed.free} instead`, "usePort", "p adm")}${b("Open the log", "log", "adm")}</div>`}</div></div>`;
+    const top = h`<div class="band ${m[0]}">${power(m[0], m[1], m[0] === "wait" || U.busy)}
+      <div class="say" aria-live="polite"><h3 tabindex="-1">${m[2]}</h3>${m[3] && h`<p>${m[3]}</p>`}${failed && h`<div class="btns">${failed.failed === "port" && failed.free && b(`Use port ${failed.free} instead`, "usePort", "p adm")}${b("Open the log", "log", "adm")}</div>`}</div>${!failed && flow(m[0])}</div>`;
     if (!V.known) return page(h`${top}${V.service === "stopped" && !failed && h`<p class="muted">Your banks and applications appear here once it is running.</p>`}`);
     if (!V.banks.length && !V.apps.length)
-      return page(h`${top}<h4>Set up</h4><div class="list"><div class="row"><div class="t"><b>Add your banks</b></div><div class="act">${b("Add banks", "go", "p", "banksAdd")}</div></div>
-        <div class="row"><div class="t"><b>Add the application that will use them</b></div><div class="act">${b("Add application", "go", "", "appsAdd")}</div></div></div>`);
+      return page(h`${top}<h4>Set up</h4><div class="list"><div class="row"><span class="no">1</span><div class="t"><b>Add your banks</b><small>Pick every bank that programs on this PC will use.</small></div><div class="act">${b("Add banks", "go", "p", "banksAdd")}</div></div>
+        <div class="row"><span class="no">2</span><div class="t"><b>Add an application</b><small>The program that will use them.</small></div><div class="act">${b("Add application", "go", "", "appsAdd")}</div></div></div>`);
     const t = todo(), show = U.allTodo || t.length <= 3 ? t : t.slice(0, 2);
-    const col = (title, add, route, rows, n) => h`<section><div class="colh"><b>${title}</b>${link("Add", "go", add)}</div>${n ? h`<div class="list mini">${rows}${n > 5 && h`<div class="row slim">${link(`See all ${n}`, "go", route)}</div>`}</div>` : h`<p class="muted">None yet</p>`}</section>`;
+    const col = (title, add, what, route, rows, n) => h`<section><div class="colh"><h4>${title}</h4>${b(what, "go", "s i-plus", add)}</div>${n ? h`<div class="list mini">${rows}${n > 5 && h`<div class="row slim">${link(`See all ${n}`, "go", route)}</div>`}</div>` : h`<p class="muted">None yet</p>`}</section>`;
     const banks = [...V.banks].sort((x, y) => x.hasKeys - y.hasKeys || byName(x, y)), apps = [...V.apps].sort(byExpiry);
-    return page(h`${top}${t.length > 0 && h`<h4>To do</h4><div class="list attn">${show.map(r => h`<div class="row ${r[0]}"><div class="t"><b>${r[1]}</b><small>${r[2]}</small></div><div class="act">${r[3]}</div></div>`)}${show.length < t.length && h`<div class="row n slim">${link(`Show all ${t.length}`, "allTodo")}</div>`}</div>`}
-      <div class="two">${col("Banks", "banksAdd", "banks", banks.slice(0, 5).map(k => h`<button class="row open" data-a="bank" data-v="${k.code}">${pic(k, 28)}<span class="t"><b>${k.name}</b></span>${!k.hasKeys && h`<span class="st bad">Keys missing</span>`}</button>`), banks.length)}
-      ${col("Applications", "appsAdd", "apps", apps.slice(0, 5).map(a => h`<button class="row open" data-a="app" data-v="${a.slug}">${pic(a, 28)}<span class="t"><b>${a.name}</b></span>${due(a) || newTag(a.offers)}</button>`), apps.length)}</div>${asof()}`);
+    return page(h`${top}${t.length > 0 && h`<h4>To do</h4><div class="list attn">${show.map(r => h`<div class="row ${r[0]}"><span class="wi">${icon(I.warn, 20, 2)}</span><div class="t"><b>${r[1]}</b><small>${r[2]}</small></div><div class="act">${r[3]}</div></div>`)}${show.length < t.length && h`<div class="row n slim">${link(`Show all ${t.length}`, "allTodo")}</div>`}</div>`}
+      <div class="two">${col("Banks", "banksAdd", "Add banks", "banks", banks.slice(0, 5).map(k => h`<button class="row open" data-a="bank" data-v="${k.code}">${pic(k, 32)}<span class="t"><b>${k.name}</b></span>${!k.hasKeys && h`<span class="st bad">Keys missing</span>`}${icon(I.right, 15)}</button>`), banks.length)}
+      ${col("Applications", "appsAdd", "Add application", "apps", apps.slice(0, 5).map(a => h`<button class="row open" data-a="app" data-v="${a.slug}">${pic(a, 32)}<span class="t"><b>${a.name}</b></span>${due(a) || newTag(a.offers)}${icon(I.right, 15)}</button>`), apps.length)}</div>${asof()}`);
   },
 
   banks() {
     if (!V.known) return page(h`${head("Banks")}${unknown("Your banks")}`);
     if (!V.banks.length) return page(h`${head("Banks")}<div class="box"><p>Add every bank that programs on this PC will use.${V.catalog.banks.length > 0 && " You can pick several at once."}</p>${b("Add banks", "go", "p", "banksAdd")}</div>`);
     const l = [...V.banks].sort((x, y) => x.hasKeys - y.hasKeys || byName(x, y)), f = l.filter(hit);
-    return page(h`${head("Banks", "", b("Add banks", "go", "p", "banksAdd"))}${search(l.length, "Search your banks")}<div class="list">${f.length ? f.map(k => h`<button class="row open" data-a="bank" data-v="${k.code}">${pic(k)}<span class="t"><b>${k.name}</b><small>${k.portal}</small></span>${!k.hasKeys && h`<span class="st bad">Keys missing</span>`}${icon(I.right, 16)}</button>`) : noHit()}</div>${asof()}`);
+    return page(h`${head("Banks", "", b("Add banks", "go", "p i-plus", "banksAdd"))}${search(l.length, "Search your banks")}<div class="list">${f.length ? f.map(k => h`<button class="row open" data-a="bank" data-v="${k.code}">${pic(k)}<span class="t"><b>${k.name}</b><small>${site(k.portal)}</small></span>${!k.hasKeys && h`<span class="st bad">Keys missing</span>`}${icon(I.right, 16)}</button>`) : noHit()}</div>${asof()}`);
   },
 
   bank() {
     const k = own(U.bank);
     if (!k) return R.banks();
-    return page(h`${back("Banks", "banks")}${head(k.name, k.portal, "", pic(k, 48))}<h4>The bank's keys</h4>${!k.hasKeys ? h`<div class="box bad"><p>Rapid Bridge doesn't have this bank's keys, so programs can't use it.</p>${b("Get keys", "getKeys", "p adm", k.code)}</div>`
+    const uses = V.apps.filter(a => { const o = offerOf(a.offers, k.code); return o && !o.ended; }).sort(byName);
+    return page(h`${back("Banks", "banks")}${head(k.name, site(k.portal), "", pic(k, 48))}<h4>The bank's keys</h4>${!k.hasKeys ? h`<div class="box alert bad">${icon(I.warn, 24, 2)}<div class="t"><b>Rapid Bridge doesn't have this bank's keys</b>Programs can't use this bank until it does.</div>${b("Get keys", "getKeys", "p adm", k.code)}</div>`
       : !k.fp ? h`<p>Rapid Bridge has this bank's keys. ${V.service === "running" ? "They could not be read." : "Start Rapid Bridge to see them."}</p>`
-      : h`<dl><dt>Received</dt><dd>${k.received}</dd><dt>Fingerprint</dt><dd>${k.fp}</dd></dl><div class="btns" style="margin-top:14px">${b("View keys", "go", "", "bankKeys")}${b("Check for new keys", "checkKeys", "", k.code)}</div>`}`);
+      : h`<div class="list"><div class="row fpr"><span class="ic">${icon(I.key, 20)}</span><span class="t"><small>Fingerprint</small><b class="fp">${k.fp}</b></span></div><div class="row kv"><span>Received</span><span>${k.received}</span></div></div><div class="btns" style="margin-top:14px">${b("Check for new keys", "checkKeys", "i-again", k.code)}${b("View keys", "go", "", "bankKeys")}</div>`}
+      ${uses.length > 0 && h`<h4>Applications that can use it</h4><div class="list">${uses.map(a => h`<button class="row open" data-a="app" data-v="${a.slug}">${pic(a)}<span class="t"><b>${a.name}</b><small>${validity(a)}</small></span>${due(a)}${icon(I.right, 16)}</button>`)}</div>`}`);
   },
 
   bankKeys() {
@@ -124,9 +150,9 @@ const R = {
     const ready = !man || (U.man.portal.trim() && U.man.code.trim()), n = U.pick.length + (man && U.man.portal.trim() && U.man.code.trim() ? 1 : 0);
     const row = k => {
       const r = U.res[k.code];
-      if (own(k.code)) return h`<div class="row off"><span class="sp"></span>${pic(k)}<span class="t"><b>${k.name}</b><small>${k.portal}</small></span>${added()}</div>`;
+      if (own(k.code)) return h`<div class="tile has"><span class="ok">${icon(I.tick, 16, 2.6)}</span>${pic(k, 28)}<span class="t"><b>${k.name}</b></span></div>`;
       const box = r && r.s === "busy" ? h`<span class="sp"><i class="spin"></i></span>` : r && r.s === "wait" ? h`<span class="sp"></span>` : h`<input type="checkbox" data-a="pick" data-v="${k.code}" ${U.pick.includes(k.code) ? new Html("checked") : ""} ${busy ? new Html("disabled") : ""}>`;
-      return h`<label class="row">${box}${pic(k)}<span class="t"><b>${k.name}</b><small class="${r && r.s === "fail" ? "bad" : ""}">${!r ? k.portal : r.s === "busy" ? "Getting the bank's keys" : r.s === "wait" ? "Waiting" : r.text}</small></span>${r && r.s === "fail" && h`<span class="act">${b("Try again", "tryBank", "s adm", k.code, busy)}</span>`}</label>`;
+      return h`<label class="tile ${U.pick.includes(k.code) ? "sel" : ""}">${box}${pic(k)}<span class="t"><b>${k.name}</b><small class="${r && r.s === "fail" ? "bad" : ""}">${!r ? site(k.portal) : r.s === "busy" ? "Getting the bank's keys" : r.s === "wait" ? "Waiting" : r.text}</small></span>${r && r.s === "fail" && h`<span class="act">${b("Try again", "tryBank", "s adm", k.code, busy)}</span>`}</label>`;
     };
     const rank = k => U.res[k.code] || k.code === U.first ? 0 : 1, all = [...c.banks].sort((x, y) => rank(x) - rank(y) || byName(x, y)), f = all.filter(hit), mr = U.res["\u0000typed"];
     const doing = Object.values(U.res).filter(r => r.s !== "fail").length;
@@ -134,33 +160,33 @@ const R = {
     const foot = busy ? h`<div class="l"><i class="spin"></i>Adding ${plural(doing, "bank")}</div>`
       : h`${U.guide && (V.banks.length ? n > 0 && b("Next without them", "go", "", "appsAdd") : b("Skip for now", "go", "", "appsAdd"))}${n ? b(n === 1 ? "Add 1 bank" : `Add ${n} banks`, "addBanks", "p adm", "", !ready)
         : U.ret ? b("Done", "done", "p") : U.guide && V.banks.length ? b("Next", "go", "p", "appsAdd") : b("Add banks", "addBanks", "p adm", "", true)}`;
-    return page(h`${!U.ret && !U.guide && back("Banks", "banks")}${head("Add your banks", bare ? "Your bank gives you both of these." : "Pick every bank that programs on this PC will use.")}
+    return page(h`${!U.ret && !U.guide && back("Banks", "banks")}${U.guide && h`<div class="stepno">Step 1 of 3</div>`}${head("Add your banks", bare ? "Your bank gives you both of these." : "Pick every bank that programs on this PC will use.")}
       ${c.state === "loading" && h`<p class="muted"><i class="spin"></i> Loading the list of banks</p>`}
       ${c.state === "none" && h`<div class="box warn"><p>The list of banks didn't load. Check the internet connection. You can still add a bank yourself below.</p>${b("Try again", "reload", "s")}</div>`}
       ${c.state === "stale" && h`<div class="box line"><p>This list is from ${c.read}. The current one didn't load.</p>${b("Try again", "reload", "s")}</div>`}
       ${!bare && h`<div class="bar2">${search(all.length, "Search all banks") || h`<span></span>`}${b(man ? "Close" : "My bank isn't listed", "man", "", "", busy)}</div>`}
       ${man && h`<div class="box">${!bare && h`<p>The bank gives you both of these.</p>`}<div class="fields" style="padding:0"><label class="f"><span>Portal address</span><input data-i="man.portal" spellcheck="false" autocomplete="off" placeholder="https://portal.yourbank.com" value="${U.man.portal}"></label><label class="f"><span>Bank code</span><input data-i="man.code" spellcheck="false" autocomplete="off" placeholder="yourbank" value="${U.man.code}"></label></div>${mr && h`<p class="${mr.s === "fail" ? "bad" : "muted"}" style="margin-top:10px">${mr.s === "fail" ? mr.text : "Getting the bank's keys"}</p>`}</div>`}
       ${U.guide && failed && !busy && h`<div class="box">${U.edit ? h`${net(U.edit)}${b("Save", "saveNet", "p s adm")}` : h`<p>If your company uses a proxy server, enter it here and try again.</p>${b("Connection settings", "edit", "s")}`}</div>`}
-      ${!bare && c.banks.length > 0 && h`<div class="list">${f.length ? f.map(row) : noHit()}</div>`}`,
-    h`${n > 0 && !busy && !bare && h`<div class="l">${n} picked</div>`}${foot}`);
+      ${!bare && c.banks.length > 0 && (f.length ? h`${f.some(k => !own(k.code)) && h`${f.some(k => own(k.code)) && h`<h4 style="margin-top:4px">Banks you can add</h4>`}<div class="tiles">${f.filter(k => !own(k.code)).map(row)}</div>`}${f.some(k => own(k.code)) && h`<h4>Already added</h4><div class="tiles">${f.filter(k => own(k.code)).map(row)}</div>`}` : h`<div class="list">${noHit()}</div>`)}`,
+    h`${n > 0 && !busy && !bare && h`<div class="l">${plural(n, "bank")} selected</div>`}${foot}`);
   },
 
   apps() {
     if (!V.known) return page(h`${head("Applications")}${unknown("Your applications")}`);
     if (!V.apps.length) return page(h`${head("Applications")}<div class="box"><p>Add the program on this PC that will use your banks.</p>${b("Add application", "go", "p", "appsAdd")}</div>`);
-    return page(h`${head("Applications", "", b("Add application", "go", "p", "appsAdd"))}<div class="list">${[...V.apps].sort(byExpiry).map(a => h`<button class="row open ${over(a) ? "gone0" : soon(a) ? "soon" : ""}" data-a="app" data-v="${a.slug}">${pic(a)}<span class="t"><b>${a.name}</b><small>${validity(a)}</small></span>${due(a)}${newTag(a.offers)}${icon(I.right, 16)}</button>`)}</div>${asof()}`);
+    return page(h`${head("Applications", "", b("Add application", "go", "p i-plus", "appsAdd"))}<div class="list">${[...V.apps].sort(byExpiry).map(a => h`<button class="row open ${over(a) ? "gone0" : soon(a) ? "soon" : ""}" data-a="app" data-v="${a.slug}">${pic(a)}<span class="t"><b>${a.name}</b><small>${validity(a)}</small></span>${due(a)}${newTag(a.offers)}${icon(I.right, 16)}</button>`)}</div>${asof()}`);
   },
 
   app() {
     const a = theApp(U.app);
     if (!a) return R.apps();
-    const warn = soon(a) && h`<div class="box alert ${over(a) ? "bad" : "warn"}" role="status">${icon(I.warn, 26, 2)}<div class="t"><b>${over(a) ? `Keys expired on ${a.until}` : a.days === 0 ? "Keys expire today" : `Keys expire in ${plural(a.days, "day")}, on ${a.until}`}</b>${over(a) ? `${a.name} can't use your banks until you renew them and upload the new ones.` : "Renew them and upload the new ones before then, or it can't use your banks."}</div>${b("Renew keys", "renew", "p", a.slug)}</div>`;
-    return page(h`${back("Applications", "apps")}${head(a.name, soon(a) ? "" : validity(a), !soon(a) && b("Renew keys", "renew", "", a.slug), pic(a, 48))}${warn}
+    const warn = soon(a) && h`<div class="box alert ${over(a) ? "bad" : "warn"}" role="status">${icon(I.warn, 26, 2)}<div class="t"><b>${over(a) ? `Keys expired on ${a.until}` : a.days === 0 ? "Keys expire today" : `Keys expire in ${plural(a.days, "day")}, on ${a.until}`}</b>${over(a) ? `${a.name} can't use your banks until you renew them and upload the new ones.` : "Renew them and upload the new ones before then, or it can't use your banks."}</div>${b("Renew keys", "renew", "p i-key", a.slug)}</div>`;
+    return page(h`${back("Applications", "apps")}${head(a.name, soon(a) ? "" : validity(a), !soon(a) && b("Renew keys", "renew", "i-key", a.slug), pic(a, 48))}${warn}
       ${!over(a) && h`<h4>Upload its keys to a bank</h4>${uploads(a, 5)}`}
-      ${a.file && h`<h4>File</h4><dl><dt>Name</dt><dd>${a.file}</dd><dt>${a.found ? "Found in" : "Not found in"}</dt><dd>${a.found ? a.found.replace(/[\\/][^\\/]*$/, "") : V.folder}</dd></dl><div class="btns" style="margin-top:14px">${a.found && b("Show in folder", "showFile", "", a.slug)}${b(a.found ? "Download again" : "Download", "download", "", a.slug)}</div>`}
-      ${a.installer && h`<h4>Installer</h4>${a.ran && a.ran !== a.version ? h`<p>Version ${a.version} is out. You installed ${a.ran} from here.</p>` : ""}<div class="btns" style="margin-top:14px">${b(a.ran ? a.ran === a.version ? "Install again" : "Update" : "Install", "runInstaller", a.ran === a.version ? "adm" : "p adm", a.slug)}</div>${U.busy === "runInstaller|" + a.slug && h`<p class="muted">Downloading it, then its own window opens. Finish there.</p>`}`}
-      ${a.how && h`<h4>How to use it</h4><p style="white-space:pre-line">${a.how}</p>`}
-      <h4>Details</h4><dl><dt>Application slug</dt><dd>${a.slug}</dd></dl>${asof()}`);
+      ${a.file && h`<h4>File</h4><div class="list"><div class="row"><span class="ic">${icon(I.file, 22)}</span><span class="t"><b>${a.file}</b><small>${a.found ? "Found in " + folderOf(a.found) : "Not found in " + V.folder}</small></span><span class="act">${b(a.found ? "Download again" : "Download", "download", "g s i-save", a.slug)}${a.found && b("Show in folder", "showFile", "s i-folder", a.slug)}</span></div></div>`}
+      ${a.installer && h`<h4>Installer</h4><div class="list"><div class="row"><span class="ic">${icon(I.save, 22)}</span><span class="t"><b>${a.ran ? a.ran === a.version ? `You installed version ${a.version} from here` : `Version ${a.version} is out` : "Not installed from here yet"}</b><small>${U.busy === "runInstaller|" + a.slug ? "Downloading it, then its own window opens. Finish there." : a.ran && a.ran !== a.version ? `You installed ${a.ran} from here.` : "Rapid Bridge downloads it, checks it and opens it."}</small></span><span class="act">${b(a.ran ? a.ran === a.version ? "Install again" : "Update" : "Install", "runInstaller", a.ran === a.version ? "s adm" : "p s adm", a.slug)}</span></div></div>`}
+      ${a.how && h`<h4>How to use it</h4>${steps(a.how)}`}
+      <h4>Details</h4><div class="list"><div class="row kv"><span>Application slug</span><span>${a.slug}</span></div></div>${asof()}`);
   },
 
   appsAdd() {
@@ -171,7 +197,7 @@ const R = {
       if (has || none(x) || !x.usable) return h`<div class="row off"><span class="sp"></span>${pic(x)}<span class="t"><b>${x.name}</b><small>${x.about}</small></span>${has ? added() : h`<span class="st">${x.usable ? "Not available yet" : "Needs a newer Rapid Bridge"}</span>`}</div>`;
       return h`<label class="row"><input type="radio" name="sel" data-a="sel" data-v="${x.slug}" ${U.sel === x.slug ? new Html("checked") : ""} ${busy ? new Html("disabled") : ""}>${pic(x)}<span class="t"><b>${x.name}</b><small>${[x.about, x.needs].map(t => t && !/[.!?]$/.test(t) ? t + "." : t).concat(x.publisher && "From " + x.publisher + ".").filter(Boolean).join(" ")}</small></span>${V.banks.length > 0 && !mine(x) ? h`<span class="st muted">Needs another bank</span>` : newTag(x.offers)}</label>`;
     };
-    return page(h`${!U.guide && back("Applications", "apps")}${head("Add an application")}
+    return page(h`${!U.guide && back("Applications", "apps")}${U.guide && h`<div class="stepno">Step 2 of 3</div>`}${head("Add an application")}
       ${c.state === "loading" && h`<p class="muted"><i class="spin"></i> Loading the list of applications</p>`}
       ${c.state === "none" && h`<div class="box warn"><p>The list of applications didn't load. Check the internet connection. You can still add one yourself below.</p>${b("Try again", "reload", "s")}</div>`}
       ${c.state === "stale" && h`<div class="box line"><p>This list is from ${c.read}. The current one didn't load.</p>${b("Try again", "reload", "s")}</div>`}
@@ -187,7 +213,7 @@ const R = {
     const a = theApp(U.app);
     if (!a) return missingApp("Upload keys");
     if (over(a)) return U.ret || U.guide ? page(h`${head(a.name, "", "", pic(a, 48))}<div class="box alert bad" role="status">${icon(I.warn, 26, 2)}<div class="t"><b>Keys expired on ${a.until}</b>Renew them first, then upload the new ones.</div>${b("Renew keys", "renew", "p", a.slug)}</div>`, U.guide ? b("Next", "go", "p", "finish") : b("Close", "done")) : R.app();
-    return page(h`${!U.ret && !U.guide && back(a.name, "app")}${head(`Upload the keys for ${a.name}`, "On each bank's page, log in, check that the fingerprint is the same, and click Upload.", "", pic(a, 48))}${uploads(a, 99)}`, U.guide ? h`${b("Add another application", "go", "", "appsAdd")}${b("Next", "go", "p", "finish")}` : b("Done", "done", "p"));
+    return page(h`${!U.ret && !U.guide && back(a.name, "app")}${U.guide && h`<div class="stepno">Step 3 of 3</div>`}${head(`Upload the keys for ${a.name}`, "On each bank's page, log in, check that the fingerprint is the same, and click Upload.", "", pic(a, 48))}${uploads(a, 99)}`, U.guide ? h`${b("Add another application", "go", "", "appsAdd")}${b("Next", "go", "p", "finish")}` : b("Done", "done", "p"));
   },
 
   renew() {
@@ -202,12 +228,12 @@ const R = {
   settings() {
     const e = U.edit;
     return page(h`${head("Settings")}<div class="list">
-      <label class="row"><span class="t"><b>Start with Windows</b><small>When this is off, it runs only after you or a program starts it.</small></span>${U.busy.startsWith("startWin") ? h`<i class="spin"></i>` : icon(I.shield, 15)}<input type="checkbox" data-a="startWin" ${V.startWin ? new Html("checked") : ""} ${U.busy ? new Html("disabled") : ""}></label>
-      <label class="row"><span class="t"><b>Icon near the clock</b><small>Shows whether Rapid Bridge is running. Hiding it doesn't stop anything.</small></span>${U.busy === "icon|" && h`<i class="spin"></i>`}<input type="checkbox" data-a="icon" ${V.icon ? new Html("checked") : ""} ${U.busy ? new Html("disabled") : ""}></label>
-      <div class="row"><div class="t"><b>Connection</b><small>${V.proxy ? `Internet through ${V.proxy.replace(/^http:\/\//, "").replace(/^([^@/]*)@/, "")}` : "Internet with no proxy"}. Programs on this PC use port ${V.port}.</small></div><div class="act">${b(e ? "Close" : "Change", "edit", "s")}</div></div>
-      ${e && h`<div style="padding:0 14px 14px">${net(e)}${b(V.service === "running" ? "Save and restart" : "Save", "saveNet", "p s adm")}</div>`}</div>
-      <h4>Details</h4><dl><dt>Version</dt><dd>${V.version}</dd><dt>Address on this PC</dt><dd>${V.address}</dd>${V.certUntil && h`<dt>Certificate</dt><dd>Valid until ${V.certUntil}</dd>`}<dt>Banks and keys</dt><dd>${V.home}</dd></dl>
-      <div class="btns" style="margin-top:16px">${b("Open the log", "log", "adm")}${b("Uninstall Rapid Bridge", "go", "dt", "uninstall")}</div>`);
+      <label class="row"><span class="ic">${icon(I.power, 20)}</span><span class="t"><b>Start with Windows</b><small>When this is off, it runs only after you or a program starts it.</small></span>${U.busy.startsWith("startWin") ? h`<i class="spin"></i>` : icon(I.shield, 15)}<span class="muted" aria-hidden="true">${V.startWin ? "On" : "Off"}</span><input class="sw" role="switch" type="checkbox" data-a="startWin" ${V.startWin ? new Html("checked") : ""} ${U.busy ? new Html("disabled") : ""}></label>
+      <label class="row"><span class="ic">${icon(I.screen, 20)}</span><span class="t"><b>Icon near the clock</b><small>Shows whether Rapid Bridge is running. Hiding it doesn't stop anything.</small></span>${U.busy === "icon|" && h`<i class="spin"></i>`}<span class="muted" aria-hidden="true">${V.icon ? "On" : "Off"}</span><input class="sw" role="switch" type="checkbox" data-a="icon" ${V.icon ? new Html("checked") : ""} ${U.busy ? new Html("disabled") : ""}></label>
+      <div class="row"><span class="ic">${icon(I.globe, 20)}</span><div class="t"><b>Connection</b><small>${V.proxy ? `Internet through ${V.proxy.replace(/^http:\/\//, "").replace(/^([^@/]*)@/, "")}` : "Internet with no proxy"}. Programs on this PC use port ${V.port}.</small></div><div class="act">${b(e ? "Close" : "Change", "edit", "s")}</div></div>
+      ${e && h`<div class="netbox">${net(e)}${b(V.service === "running" ? "Save and restart" : "Save", "saveNet", "p s adm")}</div>`}</div>
+      <h4>Details</h4><div class="list"><div class="row kv"><span>Version</span><span>${V.version}</span></div><div class="row kv"><span>Address on this PC</span><span>${V.address}</span></div>${V.certUntil && h`<div class="row kv"><span>Certificate</span><span>Valid until ${V.certUntil}</span></div>`}<div class="row kv"><span>Banks and keys</span><span>${V.home}</span></div></div>
+      <div class="btns" style="margin-top:16px;justify-content:space-between">${b("Open the log", "log", "adm")}${b("Uninstall Rapid Bridge", "go", "dt i-trash", "uninstall")}</div>`);
   },
 
   install() {
@@ -235,10 +261,15 @@ const R = {
       <p>${s.mode === "new" ? "Everything was put back as it was." : `Rapid Bridge ${s.old} is still installed, with its banks, keys and settings.`} If it happens again, send the log to your IT team or to Rara Labs.</p></div>${b("Try again", "install", "p big adm")}</div>`, h`${r.log && h`<div class="l">${b("Open the log", "setupLog")}</div>`}${b("Close", "done")}`);
   },
 
+  // welcome is shown once, after a new install.
+  welcome() {
+    return page(h`<div class="center"><img class="mark" src="${ICON}" alt=""><h3 tabindex="-1">Rapid Bridge is installed</h3><p>Next, choose your banks and the application that will use them. You can change both later.</p>${b("Let's set it up", "go", "p big", "banksAdd")}<div style="margin-top:16px">${link("Skip for now", "go", "finish")}</div></div>`);
+  },
+
   // finish is the last page after a new install.
   finish() {
     const on = V.service === "running", any = V.apps.length || V.banks.length;
-    return page(h`${head(any ? "Rapid Bridge is set up" : "Rapid Bridge is installed")}${V.apps.length ? h`<div class="list">${[...V.apps].sort(byName).map(a => h`<div class="row">${pic(a)}<div class="t"><b>${a.name}</b><small>${a.found ? `Saved in ${folderOf(a.found)}` : a.installer && !a.ran ? "Its keys are ready. It isn't installed yet." : a.installer ? "Installed." : "Its keys are ready."}</small>${a.how && h`<small style="margin-top:4px;white-space:pre-line">${a.how}</small>`}</div><div class="act">${V.banks.length > 0 && b("Upload keys", "upload", "s", a.slug)}${a.installer && !a.ran && b("Install", "runInstaller", "s adm", a.slug)}${a.found && b("Show in folder", "showFile", "s", a.slug)}</div></div>`)}</div>`
+    return page(h`${head(any ? "Rapid Bridge is set up" : "Rapid Bridge is installed")}${V.apps.length ? h`<div class="list">${[...V.apps].sort(byName).map(a => h`<div class="row">${pic(a)}<div class="t"><b>${a.name}</b><small>${a.found ? `Saved in ${folderOf(a.found)}` : a.installer && !a.ran ? "Its keys are ready. It isn't installed yet." : a.installer ? "Installed." : "Its keys are ready."}</small>${a.how && h`<small style="margin-top:4px;white-space:pre-line">${a.how}</small>`}</div><div class="act">${V.banks.length > 0 && b("Upload keys", "upload", "g s", a.slug)}${a.installer && !a.ran && b("Install", "runInstaller", "s adm", a.slug)}${a.found && b("Show in folder", "showFile", "s i-folder", a.slug)}</div></div>`)}</div>`
       : h`<p>${V.banks.length ? "Add an application when you know which program will use your banks." : "Add your banks and applications when you have their details."}</p>`}
       <p style="margin-top:20px">${on ? `Rapid Bridge is running${V.startWin ? ", and starts with Windows" : ""}.` : "Rapid Bridge is stopped. Start it now, or when you need it."}</p>${reboot()}`,
     on ? b("Finish", "openApp", "p") : h`${b("Not now", "openApp")}${b("Start Rapid Bridge", "startOpen", "p")}`);
@@ -327,20 +358,28 @@ function uploads(a, cap) {
   const rest = (a.offers || []).filter(o => !o.ended && !own(o.code)).map(o => listed(o.code)).filter(Boolean).sort(byName);
   const fy = yes.filter(hit), fe = ended.filter(hit), fr = rest.filter(hit);
   const cut = U.all || q || yes.length <= 8 ? fy : fy.slice(0, Math.max(cap, 6)), more = U.others || q || !yes.length ? fr : [];
-  const row = k => h`<div class="row">${pic(k)}<span class="t"><b>${k.name}</b><small>${U.marks[a.slug + "|" + a.fp + "|" + k.code] || k.portal}</small></span>${k.s === "new" && h`<span class="new">New</span>`}<span class="act">${!k.hasKeys ? h`<span class="bad">Keys missing</span>${b("Get keys", "getKeys", "s adm", k.code)}` : a.links.includes(k.code) ? h`${b("Copy link", "copyLink", "s", k.code)}${b("Open upload page", "openLink", "s", k.code)}` : h`<span class="muted">No upload link</span>`}</span></div>`;
-  const top = h`${a.fp && h`<div class="fpbar"><span class="muted">Fingerprint</span><span class="fp">${a.fp}</span></div>`}${!known && V.banks.length > 0 && h`<p class="muted">${st === "none" ? "The list of banks didn't load, so all your banks are listed. " : "All your banks are listed. "}Upload only where it is registered.</p>`}${search(yes.length + rest.length, known ? "Search the banks that offer it" : "Search your banks")}`;
+  const row = k => h`<div class="row">${pic(k)}<span class="t"><b>${k.name}</b>${U.marks[a.slug + "|" + a.fp + "|" + k.code] ? h`<small class="ok">${icon(I.tick, 13, 2.6)} ${U.marks[a.slug + "|" + a.fp + "|" + k.code]}</small>` : h`<small>${site(k.portal)}</small>`}</span>${k.s === "new" && h`<span class="new">New</span>`}<span class="act">${!k.hasKeys ? h`<span class="bad">Keys missing</span>${b("Get keys", "getKeys", "s adm", k.code)}` : a.links.includes(k.code) ? h`${b("Copy link", "copyLink", "g s i-copy", k.code)}${b("Open upload page", "openLink", "s i-out", k.code)}` : h`<span class="muted">No upload link</span>`}</span></div>`;
+  const fpr = a.fp && h`<div class="row fpr"><span class="ic">${icon(I.key, 20)}</span><span class="t"><small>Fingerprint</small><b class="fp">${a.fp}</b></span><span class="act">${b("Copy", "copyFp", "g s i-copy", a.slug)}</span></div>`;
+  const top = h`${!fy.length && fpr && h`<div class="list" style="margin-bottom:14px">${fpr}</div>`}${!known && V.banks.length > 0 && h`<p class="muted">${st === "none" ? "The list of banks didn't load, so all your banks are listed. " : "All your banks are listed. "}Upload only where it is registered.</p>`}${search(yes.length + rest.length, known ? "Search the banks that offer it" : "Search your banks")}`;
   if (q && !fy.length && !fe.length && !fr.length) {
     const not = known && [...V.catalog.banks, ...V.banks].find(hit);
     return h`${top}<div class="list">${not ? h`<div class="row">${pic(not)}<span class="t">${not.name} doesn't offer ${a.name} yet.</span></div>` : noHit()}</div>`;
   }
-  return h`${top}${fy.length > 0 && h`<div class="list">${cut.map(row)}${cut.length < fy.length && h`<div class="row slim">${link(`Show all ${yes.length}`, "all")}</div>`}</div>`}
+  return h`${top}${fy.length > 0 && h`<div class="list">${fpr}${cut.map(row)}${cut.length < fy.length && h`<div class="row slim">${link(`Show all ${yes.length}`, "all")}</div>`}</div>`}
     ${fe.length > 0 && h`<div class="list" style="margin-top:12px">${fe.map(k => h`<div class="row off">${pic(k)}<span class="t"><b>${k.name}</b><small>Stopped offering ${a.name} on ${offerOf(a.offers, k.code).ended}. Its keys are still on this PC.</small></span></div>`)}</div>`}
-    ${more.length > 0 ? h`<div style="margin:18px 0 8px"><b>Not in Rapid Bridge yet</b><div class="muted" style="font-size:13px;margin-top:2px">${more.length === 1 ? "This bank offers" : "These banks offer"} ${a.name}. Add ${more.length === 1 ? "it" : "one"} to Rapid Bridge, then upload the keys.</div></div><div class="list">${more.map(k => h`<div class="row">${pic(k)}<span class="t"><b>${k.name}</b><small>${k.portal}</small></span><span class="act">${b("Add to Rapid Bridge", "addHere", "s adm", k.code)}</span></div>`)}</div>`
+    ${more.length > 0 ? h`<div style="margin:18px 0 8px"><b>Not in Rapid Bridge yet</b><div class="muted" style="font-size:13px;margin-top:2px">${more.length === 1 ? "This bank offers" : "These banks offer"} ${a.name}. Add ${more.length === 1 ? "it" : "one"} to Rapid Bridge, then upload the keys.</div></div><div class="list">${more.map(k => h`<div class="row">${pic(k)}<span class="t"><b>${k.name}</b><small>${site(k.portal)}</small></span><span class="act">${b("Add to Rapid Bridge", "addHere", "s adm", k.code)}</span></div>`)}</div>`
       : rest.length > 0 && !q && h`<div style="margin-top:12px">${link(`Show ${rest.length} more ${rest.length === 1 ? "bank that offers" : "banks that offer"} it, not in Rapid Bridge yet`, "others")}</div>`}
     ${!yes.length && !rest.length && h`<div class="box line"><p>${V.banks.length ? `None of your banks offers ${a.name} yet.` : "Add a bank first."}</p>${b("Add banks", "go", "p s", "banksAdd")}</div>`}
-    ${a.fp && h`<div style="margin-top:12px">${link("Save the public keys as a file", "saveKeys", a.slug)}</div>`}`;
+    ${a.fp && fy.length > 0 && h`<div class="tip">${icon(I.info, 18)}<span>Does someone else sign in for your company? Copy the link and send it to them.</span></div>`}
+    ${a.fp && h`<div style="margin-top:14px"><button class="link ico" data-a="saveKeys" data-v="${a.slug}">${icon(I.save, 15)}Save the public keys as a file</button></div>`}`;
 }
 
+const STEP = { banksAdd: 1, appsAdd: 2, upload: 3, renew: 3, finish: 4 };
+const guideSide = () => {
+  // Nothing says whether a bank has the keys, so the last step is never ticked.
+  const at = STEP[U.route] || 1, did = [false, V.banks.length > 0, V.apps.length > 0, false];
+  return h`<nav class="side" aria-label="Setup"><img class="logo" src="${LOGO}" alt="Rapid"><b class="sh">Set up Rapid Bridge</b><ol class="steps">${["Add your banks", "Add application", "Upload its keys"].map((x, i) => h`<li class="${i + 1 === at ? "now" : i + 1 < at && did[i + 1] ? "did" : ""}" ${i + 1 === at ? new Html('aria-current="step"') : ""}><span>${i + 1 < at && did[i + 1] ? icon(I.tick, 14, 3) : i + 1}</span>${x}</li>`)}</ol><div class="ver">Version ${V.version}</div></nav>`;
+};
 const NAV = [["home", "Home", I.home], ["banks", "Banks", I.bank], ["apps", "Applications", I.apps], ["settings", "Settings", I.gear]];
 const PART = { home: "home", banks: "banks", bank: "banks", bankKeys: "banks", banksAdd: "banks", apps: "apps", app: "apps", appsAdd: "apps", upload: "apps", renew: "apps", settings: "settings", uninstall: "settings" };
 // The pages that stand alone, whether or not Rapid Bridge is installed.
@@ -367,7 +406,7 @@ function draw() {
   if (!V) out = h`<div class="main bare"></div>`;
   else if (!V.installed && !ALONE.includes(U.route)) out = h`<div class="main bare">${page(h`<div class="mid"><img class="logo" src="${LOGO}" alt="Rapid">${head("Rapid Bridge is not installed on this PC")}<p>Run the Rapid Bridge installer first.</p><div class="btns">${b("Close", "done", "p")}</div></div>`)}</div>`;
   else {
-    const bare = U.ret || U.guide || ALONE.includes(U.route), side = !bare && h`<nav class="side" aria-label="Rapid Bridge"><img class="logo" src="${LOGO}" alt="Rapid">${NAV.map(n => h`<button class="nav" data-a="go" data-v="${n[0]}" ${PART[U.route] === n[0] ? new Html('aria-current="page"') : ""}>${icon(n[2])}${n[1]}</button>`)}<div class="ver">Version ${V.version}</div></nav>`;
+    const bare = U.ret || (U.guide && U.route === "welcome") || ALONE.includes(U.route), side = !bare && (U.guide ? guideSide() : h`<nav class="side" aria-label="Rapid Bridge"><img class="logo" src="${LOGO}" alt="Rapid">${NAV.map(n => h`<button class="nav" data-a="go" data-v="${n[0]}" ${PART[U.route] === n[0] ? new Html('aria-current="page"') : ""}>${icon(n[2])}${n[1]}</button>`)}<div class="state ${U.failed ? "err" : { running: "on", starting: "wait", stopping: "wait", missing: "err" }[V.service] || ""}"><i></i>${U.failed && V.service === "stopped" ? "Couldn't start" : { running: "Running", starting: "Starting", stopping: "Stopping", missing: "Service missing" }[V.service] || "Stopped"}</div><div class="ver">Version ${V.version}</div></nav>`);
     out = h`<div class="main ${bare ? "bare" : ""}">${side}${R[U.route]()}</div>`;
   }
   const d = U.dlg && h`<div class="veil"><div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlgt"><h3 id="dlgt">${U.dlg.title}</h3>${U.dlg.text && h`<p style="white-space:pre-line">${U.dlg.text}</p>`}${U.dlg.detail && h`<small>${U.dlg.detail}</small>`}<div class="btns">${U.dlg.yes ? h`<button class="btn" data-a="closeDlg" data-v="">Cancel</button><button class="btn p" data-a="${U.dlg.yes[1]}" data-v="${U.dlg.yes[2]}">${U.dlg.yes[0]}</button>` : h`<button class="btn p" data-a="closeDlg" data-v="">Close</button>`}</div></div></div>`;
@@ -541,6 +580,7 @@ const A = {
   addThis(v) { return addApp(v, false); },
   copyLink(v) { return work("copyLink|" + v, async () => { await call("copyLink", { slug: U.app, code: v }); mark(v, "Link copied"); }); },
   openLink(v) { return work("openLink|" + v, async () => { await call("openLink", { slug: U.app, code: v }); mark(v, "Upload page opened"); }); },
+  copyFp(v) { return work("copyFp|" + v, async () => { await call("copyFingerprint", { slug: v }); tell("Copied the fingerprint."); }); },
   saveKeys(v) { return work("saveKeys|" + v, async () => { tell("Saved as " + await call("saveKeys", { slug: v })); }); },
   makeNew(v) { return work("makeNew|" + v, async () => { show(await call("renew", { slug: v, days: Number(U.days) })); go("upload", { app: v }); tell("The new keys are made. Upload them to each bank."); }); },
   download(v) { return work("download|" + v, async () => { show(await call("download", { slug: v })); tell("Downloaded and checked."); }); },
@@ -569,7 +609,7 @@ const A = {
       U.result = r;
       if (r.cancelled) { U.route = "install"; tell("Cancelled. Everything is as it was."); } else if (!r.ok) U.route = "installFail";
       else if (mode !== "new") U.route = "installed";
-      else { U.guide = true; go("banksAdd"); catalog(true); }
+      else { U.guide = true; go("welcome"); catalog(true); }
     } catch (x) {
       U.route = "install";
       if (refused(x)) U.denied = true; else { if (/port/.test(x.message)) { U.net = true; U.edit = e; } return complain(x); }

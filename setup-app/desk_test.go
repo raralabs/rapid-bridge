@@ -166,6 +166,10 @@ func TestDeskApplication(t *testing.T) {
 	if v := do(t, d, "addApp", `{"slug":"`+treasury+`"}`).(viewState); appOf(v, treasury).Days != 365 {
 		t.Fatalf("apps = %+v", v.Apps)
 	}
+	do(t, d, "copyFingerprint", `{"slug":"`+treasury+`"}`)
+	if fp := appOf(d.state(), treasury).FP; fp == "" || p.copied != fp {
+		t.Errorf("copied %q, want the fingerprint %q", p.copied, fp)
+	}
 	v := do(t, d, "download", `{"slug":"`+treasury+`"}`).(viewState)
 	first := filepath.Join(p.docs(), "Rapid Treasury.xlsm")
 	if appOf(v, treasury).Found != first {
