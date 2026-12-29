@@ -79,7 +79,7 @@ Everyone who signs in gets an icon, from `HKLM\SOFTWARE\Microsoft\Windows\Curren
 - The helper reports progress over the pipe (`msiprogress.go`), and each answer from the window says whether to go on. Cancel, or a window that is gone, rolls the install back. The window can't be closed meanwhile.
 - After a failure, the page shows Windows Installer's error and Open the log. The log is `RapidBridge-install.log` in the administrator's `%TEMP%`, or the `--log` file.
 
-After a new install come the first steps. The same helper does them, so Windows doesn't ask again:
+After a new install, one page says that Rapid Bridge is installed and offers to set it up. The first steps follow, numbered at the side. The same helper does them, so Windows doesn't ask again:
 
 1. **Add your banks**, or skip. When a bank can't be reached, the connection settings are offered there too.
 2. **Add an application**, or skip. Its keys are made, and its file is downloaded, checked and saved as the person signed in.

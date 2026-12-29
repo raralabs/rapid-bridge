@@ -680,6 +680,8 @@ func (d *desk) call(name string, raw json.RawMessage) (any, error) {
 			return nil, d.sys.CopyText(link)
 		}
 		return nil, d.sys.OpenWeb(link)
+	case "copyFingerprint":
+		return nil, d.copyFingerprint(in.Slug)
 	case "saveKeys":
 		return d.saveKeys(in.Slug)
 	case "copyBankKeys": // What: rsa, ed25519 or both
@@ -977,6 +979,24 @@ func (d *desk) copyBankKeys(code, what string) error {
 		return d.sys.CopyText("Fingerprint\r\n" + fp + "\r\n\r\nRSA public key\r\n" + rsa + "\r\n\r\nEd25519 public key\r\n" + ed + "\r\n")
 	}
 	return errors.New("Rapid Bridge doesn't have this bank's keys.")
+}
+
+// copyFingerprint puts the fingerprint of an application's keys on the
+// clipboard.
+func (d *desk) copyFingerprint(slug string) error {
+	link, err := d.uploadLink(slug, "")
+	if err != nil {
+		return err
+	}
+	k, err := keysOfLink(link)
+	if err != nil {
+		return err
+	}
+	fp, err := keyupload.Fingerprint(k)
+	if err != nil {
+		return err
+	}
+	return d.sys.CopyText(fp)
 }
 
 // saveKeys writes an application's public keys as a text file, for a bank
