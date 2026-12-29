@@ -45,6 +45,7 @@ func NewAccountsService(client *http.Client, keys port.KeyCache, sec security.Se
 type AccountsRequest struct {
 	Bank       string `json:"bank"`        // the bank's slug in this bridge
 	ClientID   string `json:"client_id"`   // the program's client ID on Rapid, e.g. rara-rapid-excel-treasury
+	Slug       string `json:"slug"`        // the application's slug in this bridge, whose keys are used; empty: the client ID
 	PAN        string `json:"pan"`         // the business's PAN
 	KeyVersion string `json:"key_version"` // the key to sign with; no fallback to another version
 }
@@ -71,13 +72,19 @@ var panRE = regexp.MustCompile(`^[0-9]{9}$`)
 func (s *AccountsService) Accounts(ctx context.Context, req AccountsRequest) (*AccountsReply, *TokenError) {
 	req.Bank = strings.TrimSpace(req.Bank)
 	req.ClientID = strings.TrimSpace(req.ClientID)
+	req.Slug = strings.TrimSpace(req.Slug)
 	req.PAN = strings.TrimSpace(req.PAN)
 	req.KeyVersion = strings.TrimSpace(req.KeyVersion)
+	if req.Slug == "" {
+		req.Slug = req.ClientID
+	}
 	switch {
 	case !util.ValidSlug(req.Bank):
 		return nil, badRequest("bank is missing or not valid")
 	case !util.ValidSlug(req.ClientID):
 		return nil, badRequest("client_id is missing or not valid")
+	case !util.ValidSlug(req.Slug):
+		return nil, badRequest("slug is not valid")
 	case !panRE.MatchString(req.PAN):
 		return nil, badRequest("pan is missing or not valid: a PAN is 9 digits")
 	case !util.ValidSlug(req.KeyVersion):
@@ -89,15 +96,15 @@ func (s *AccountsService) Accounts(ctx context.Context, req AccountsRequest) (*A
 		return nil, &TokenError{Status: http.StatusNotFound, Code: "unknown_bank",
 			Message: fmt.Sprintf("bank %s is not set up in this bridge; add it in Rapid Bridge Setup", req.Bank)}
 	}
-	if !hasVersion(KeyVersions(constants.RapidBridgeData, req.ClientID), req.KeyVersion) {
+	if !hasVersion(KeyVersions(constants.RapidBridgeData, req.Slug), req.KeyVersion) {
 		return nil, &TokenError{Status: http.StatusNotFound, Code: "unknown_client",
-			Message: fmt.Sprintf("%s has no key version %s on this PC", req.ClientID, req.KeyVersion)}
+			Message: fmt.Sprintf("%s has no key version %s on this PC", req.Slug, req.KeyVersion)}
 	}
-	key, kerr := s.keys.SigningKey(req.ClientID, req.KeyVersion)
+	key, kerr := s.keys.SigningKey(req.Slug, req.KeyVersion)
 	if kerr != nil {
-		s.logger.Error("Accounts: signing key not readable", zap.String("client_id", req.ClientID), zap.String("key_version", req.KeyVersion), zap.String("error", kerr.Error()))
+		s.logger.Error("Accounts: signing key not readable", zap.String("client_id", req.ClientID), zap.String("slug", req.Slug), zap.String("key_version", req.KeyVersion), zap.String("error", kerr.Error()))
 		return nil, &TokenError{Status: http.StatusInternalServerError, Code: "server_error",
-			Message: fmt.Sprintf("the key %s of %s could not be read", req.KeyVersion, req.ClientID)}
+			Message: fmt.Sprintf("the key %s of %s could not be read", req.KeyVersion, req.Slug)}
 	}
 
 	call, err := buildAccountsCall(bank.BankRapidUrl, req, key, s.now())
@@ -170,7 +177,7 @@ func (s *AccountsService) open(req AccountsRequest, env *rapid.RapidResourceResp
 		s.logger.Error("Accounts: "+what, zap.String("bank", req.Bank), zap.String("error", err.Error()))
 		return &TokenError{Status: http.StatusBadGateway, Code: "bank_error", Message: what + ": " + err.Error()}
 	}
-	keys, err := s.keys.GetKeys(req.ClientID, req.Bank, req.KeyVersion)
+	keys, err := s.keys.GetKeys(req.Slug, req.Bank, req.KeyVersion)
 	if err != nil {
 		return nil, fail("the keys to read the bank's encrypted reply are missing; fetch the bank's keys in Rapid Bridge Setup", err)
 	}

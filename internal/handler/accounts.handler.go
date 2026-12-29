@@ -15,6 +15,9 @@ import (
 //
 //	{"bank": "abcbank", "client_id": "rara-rapid-excel-treasury", "pan": "123456789", "key_version": "01M9..."}
 //
+// "slug", the application's slug in this bridge, is needed only when it is
+// not the client_id.
+//
 // Reply: the bank's status and JSON reply, decrypted when the bank
 // encrypted it. X-Key-Version names the key that signed the request, and
 // X-Rapid-Encrypted is "true" when the reply was decrypted. When the bridge
@@ -22,7 +25,7 @@ import (
 //
 //	400 invalid_request   a field is missing or not valid
 //	404 unknown_bank      the bank is not set up in this bridge
-//	404 unknown_client    there is no key_version for client_id on this PC
+//	404 unknown_client    there is no such key_version for slug, or client_id without it, on this PC
 //	502 bank_unreachable  the bank did not answer
 //	502 bank_error        the reply was not JSON, too large, or its signature or encryption was wrong
 //	500 server_error      the key could not be read
