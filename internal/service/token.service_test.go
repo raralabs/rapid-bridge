@@ -385,7 +385,7 @@ func TestCheckGrantNamesTheSameStrayField(t *testing.T) {
 // A field added to TokenRequest is either common to every grant or listed in
 // grantFields, so the allowlist covers it.
 func TestEveryTokenRequestFieldIsCovered(t *testing.T) {
-	common := map[string]bool{"bank": true, "client_id": true, "grant_type": true, "key_version": true}
+	common := map[string]bool{"bank": true, "client_id": true, "slug": true, "grant_type": true, "key_version": true}
 	listed := map[string]bool{}
 	for _, f := range grantFields(TokenRequest{}) {
 		listed[f[0]] = true

@@ -72,6 +72,9 @@ func NewTokenService(client *http.Client, keys port.KeyCache, logger port.Logger
 type TokenRequest struct {
 	Bank     string `json:"bank"`      // the bank's slug in this bridge
 	ClientID string `json:"client_id"` // the program's client ID on Rapid, e.g. rara-rapid-excel-treasury
+	// Slug is the application's slug in this bridge, whose keys sign. Empty:
+	// the client ID. The bank never sees it.
+	Slug string `json:"slug,omitempty"`
 	// GrantType: client_credentials (the default), authorization_code or
 	// refresh_token.
 	GrantType string `json:"grant_type,omitempty"`
@@ -153,9 +156,12 @@ const maxGrantValue = 2048
 
 // Token gets a token for req.
 func (s *TokenService) Token(ctx context.Context, req TokenRequest) (*TokenReply, *TokenError) {
-	for _, f := range []*string{&req.Bank, &req.ClientID, &req.GrantType, &req.AccountNo, &req.KeyVersion,
+	for _, f := range []*string{&req.Bank, &req.ClientID, &req.Slug, &req.GrantType, &req.AccountNo, &req.KeyVersion,
 		&req.Code, &req.RedirectURI, &req.CodeVerifier, &req.RefreshToken, &req.Scope} {
 		*f = strings.TrimSpace(*f)
+	}
+	if req.Slug == "" {
+		req.Slug = req.ClientID
 	}
 	if req.GrantType == "" {
 		req.GrantType = grantClientCredentials
@@ -165,6 +171,8 @@ func (s *TokenService) Token(ctx context.Context, req TokenRequest) (*TokenReply
 		return nil, badRequest("bank is missing or not valid")
 	case !util.ValidSlug(req.ClientID):
 		return nil, badRequest("client_id is missing or not valid")
+	case !util.ValidSlug(req.Slug):
+		return nil, badRequest("slug is not valid")
 	case req.KeyVersion != "" && !util.ValidSlug(req.KeyVersion):
 		return nil, badRequest("key_version is not valid")
 	}
@@ -186,11 +194,11 @@ func (s *TokenService) Token(ctx context.Context, req TokenRequest) (*TokenReply
 
 	var reply *TokenReply
 	for i, v := range versions {
-		key, kerr := s.keys.SigningKey(req.ClientID, v)
+		key, kerr := s.keys.SigningKey(req.Slug, v)
 		if kerr != nil {
-			s.logger.Error("Token: signing key not readable", zap.String("client_id", req.ClientID), zap.String("key_version", v), zap.String("error", kerr.Error()))
+			s.logger.Error("Token: signing key not readable", zap.String("client_id", req.ClientID), zap.String("slug", req.Slug), zap.String("key_version", v), zap.String("error", kerr.Error()))
 			return nil, &TokenError{Status: http.StatusInternalServerError, Code: "server_error",
-				Message: fmt.Sprintf("the key %s of %s could not be read", v, req.ClientID)}
+				Message: fmt.Sprintf("the key %s of %s could not be read", v, req.Slug)}
 		}
 		reply, err = s.post(ctx, tokenURL, req, v, key)
 		if err != nil {
@@ -272,10 +280,10 @@ func badRequest(msg string) *TokenError {
 // only that one. Otherwise the newest, then the one before it, unless the
 // bank refused the newest a moment ago.
 func (s *TokenService) versions(req TokenRequest) ([]string, *TokenError) {
-	all := KeyVersions(constants.RapidBridgeData, req.ClientID)
+	all := KeyVersions(constants.RapidBridgeData, req.Slug)
 	if len(all) == 0 {
 		return nil, &TokenError{Status: http.StatusNotFound, Code: "unknown_client",
-			Message: fmt.Sprintf("there are no keys for %s on this PC; add it in Rapid Bridge Setup", req.ClientID)}
+			Message: fmt.Sprintf("there are no keys for %s on this PC; add it in Rapid Bridge Setup", req.Slug)}
 	}
 	if req.KeyVersion != "" {
 		for _, v := range all {
@@ -284,7 +292,7 @@ func (s *TokenService) versions(req TokenRequest) ([]string, *TokenError) {
 			}
 		}
 		return nil, &TokenError{Status: http.StatusNotFound, Code: "unknown_client",
-			Message: fmt.Sprintf("%s has no key version %s on this PC", req.ClientID, req.KeyVersion)}
+			Message: fmt.Sprintf("%s has no key version %s on this PC", req.Slug, req.KeyVersion)}
 	}
 	newest := []string{all[len(all)-1]}
 	if len(all) > 1 {

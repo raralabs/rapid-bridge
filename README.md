@@ -99,11 +99,17 @@ The reply is the bank's status and JSON, with `key_version` added (also in the `
 |---|---|---|
 | 400 | `invalid_request` | a field is missing or not valid |
 | 404 | `unknown_bank` | the bank is not set up in this bridge |
-| 404 | `unknown_client` | no keys for that client ID, or no such key version |
+| 404 | `unknown_client` | no keys for that `slug` (or client ID, without `slug`), or no such key version |
 | 502 | `bank_unreachable` | the token endpoint didn't answer |
 | 500 | `server_error` | the key could not be read |
 
-The application's slug in this bridge is its client ID: make its keys with `rapid-bridge init app --slug <client_id>`.
+The bridge finds the application's keys by its slug, the one given to `rapid-bridge init app --slug`. When that isn't the client ID, send it as `slug`, with any grant:
+
+```json
+{"bank": "abcbank", "client_id": "a1B2c3D4e5F6g7H", "slug": "my-app", "account_no": "0012345678"}
+```
+
+Without `slug`, the bridge uses `client_id` as the slug. The bank only ever gets the client ID.
 
 ### A business's accounts: `POST /api/v1/accounts`
 
@@ -115,7 +121,7 @@ The accounts a business has linked to an application at one bank. The program as
 {"bank": "abcbank", "client_id": "rara-rapid-excel-treasury", "pan": "123456789", "key_version": "01M9YR0Y4EQS5Z8MZ2MYVQKHW4"}
 ```
 
-All four fields are required, and `pan` is exactly 9 digits. Only `key_version` signs; there is no fallback to another version, so the program picks the version and tries the one before it itself.
+All four fields are required. `slug` is optional, as for `/api/v1/token`. `pan` is exactly 9 digits. Only `key_version` signs; there is no fallback to another version, so the program picks the version and tries the one before it itself.
 
 The bridge posts a form to the bank's `<rapid_url>/linked-accounts` with `client_id`, `business_pan`, `key_version` and a client assertion signed with that key version: kid `application/<client_id>/business/<business_pan>/sig/<key_version>`, so the signature covers the PAN, `aud` = that address and a new `jti` each call (`internal/service/accounts.wire.go`). The bank lists the business's accounts that have this key version, with `business_name`, each account's link `status` (`APPROVED`, `NOT_APPROVED`, `SUSPENDED`) and `key_valid_until`. Its errors have an `error_code`: `invalid_request` (400), `unknown_key` (401, try the previous key version), `invalid_assertion` (401) or `key_business_mismatch` (403, a wrong PAN or another business's key).
 

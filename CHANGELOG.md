@@ -54,6 +54,7 @@ These change how an existing bridge behaves. Check them before you deploy.
 - `POST /api/v1/token` and `POST /api/v1/accounts` exist only in local mode, and need a bank whose Rapid accepts client assertions.
 - `POST /api/v1/token` takes `grant_type`: `client_credentials` (the default, as before), `authorization_code` (`code`, `redirect_uri`, `code_verifier`) and `refresh_token` (`refresh_token`, optional `scope`). The two new grants sign with the application kid `application/<client_id>/sig/<key_version>` and take no `account_no`; the program runs the browser part of the flow itself.
 - `POST /api/v1/accounts`: the accounts a business has linked to an application at one bank, with the reply decrypted.
+- `POST /api/v1/token` and `POST /api/v1/accounts` take an optional `slug`: the application's slug in this bridge, whose keys are used, when it isn't the `client_id`.
 - `rapid-bridge status [--json]`: the `GET /api/v1/setup` report without the service. Rapid Bridge Setup adds banks and applications and makes keys while the service is stopped this way. Both reports give each bank's public keys (`public_keys`).
 
 ### Fixed

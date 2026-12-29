@@ -17,6 +17,9 @@ import (
 //	{"bank": ..., "client_id": ..., "grant_type": "authorization_code", "code": ..., "redirect_uri": ..., "code_verifier": ...}
 //	{"bank": ..., "client_id": ..., "grant_type": "refresh_token", "refresh_token": ..., "scope": "<optional>"}
 //
+// Each may also have "slug", the application's slug in this bridge, when it
+// is not the client_id.
+//
 // Reply: the bank's status and JSON reply, with "key_version" (the key that
 // signed the request) added to an object reply. When the bridge could not
 // ask the bank, an OAuth-style error:
@@ -24,7 +27,7 @@ import (
 //	400 invalid_request         a field is missing, not valid, or not used by the grant
 //	400 unsupported_grant_type  grant_type is none of the three
 //	404 unknown_bank      the bank is not set up in this bridge
-//	404 unknown_client    there are no keys for client_id (or that key_version)
+//	404 unknown_client    there are no keys for slug, or client_id without it (or that key_version)
 //	502 bank_unreachable  the bank's token endpoint did not answer
 //	500 server_error      the key could not be read
 type TokenHandler struct {
