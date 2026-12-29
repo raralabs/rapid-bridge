@@ -45,13 +45,14 @@ These change how an existing bridge behaves. Check them before you deploy.
 
 ### Added
 
-- Local mode (`BRIDGE_ACCESS_KEY`): serves programs on the same computer only, behind an access key, with optional HTTPS (`BRIDGE_TLS_CERT_FILE`, `BRIDGE_TLS_KEY_FILE`) and `GET /api/v1/setup`. `POST /api/v1/application/register` is off in local mode.
+- `BRIDGE_ACCESS_KEY`: when set, every request must send the key. It also turns off CORS and `POST /api/v1/application/register`, and turns on `GET /api/v1/setup`.
+- `BRIDGE_TLS_CERT_FILE` and `BRIDGE_TLS_KEY_FILE`, to serve HTTPS.
 - `BRIDGE_PROXY_URL`, `BRIDGE_LOG_FILE` and `BRIDGE_LOG_RAPID_RESPONSES`.
 - `--home` (or `RAPID_BRIDGE_HOME`) for the folder holding `.env` and `_rapid_bridge_data`.
 - Flags to run `init app` and `init bank` without prompts, and `keys show`, which prints an application's public keys, fingerprint and upload links. `init app` prints the same when it finishes.
 - `init bank --rapidUrl` takes the portal address on its own and fills in `/api/v1` and `/connect`.
-- `POST /api/v1/token`: the bridge gets the bank's access token with a client assertion signed by the program's Ed25519 key, so programs no longer need a client or account secret. Without `key_version` it signs with the newest key and falls back to the one before it while the bank doesn't know the newest yet. See the README.
-- `POST /api/v1/token` and `POST /api/v1/accounts` exist only in local mode, and need a bank whose Rapid accepts client assertions.
+- `POST /api/v1/token`: the bridge gets the bank's access token with a client assertion signed by the program's Ed25519 key, so programs no longer need a client or account secret. Without `key_version` it signs with the newest key and falls back to the one before it while the bank doesn't know the newest yet. See `docs/access-key-api.md`.
+- `POST /api/v1/token` and `POST /api/v1/accounts` exist only when an access key is set, and need a bank whose Rapid accepts client assertions.
 - `POST /api/v1/token` takes `grant_type`: `client_credentials` (the default, as before), `authorization_code` (`code`, `redirect_uri`, `code_verifier`) and `refresh_token` (`refresh_token`, optional `scope`). The two new grants sign with the application kid `application/<client_id>/sig/<key_version>` and take no `account_no`; the program runs the browser part of the flow itself.
 - `POST /api/v1/accounts`: the accounts a business has linked to an application at one bank, with the reply decrypted.
 - `POST /api/v1/token` and `POST /api/v1/accounts` take an optional `slug`: the application's slug in this bridge, whose keys are used, when it isn't the `client_id`.
